@@ -25,8 +25,8 @@
             clearable :loading="optionLoading.tours || selectedTourLoading" no-data-text="noData.tours" @update:search="searchTours"
           />
           <v-autocomplete
-            v-model="form.venue_id" label="场地" :items="venueOptions" item-title="name" item-value="id"
-            clearable :loading="optionLoading.venues" no-data-text="noData.venues" @update:search="searchVenues"
+            v-model="form.venue_id" label="场地" :items="venueItems" item-title="name" item-value="id"
+            clearable :loading="optionLoading.venues || selectedVenueLoading" no-data-text="noData.venues" @update:search="searchVenues"
           />
           <v-select v-model="form.event_type" label="演出类型" :items="eventTypeItems" />
           <v-text-field v-model.trim="form.city" label="城市" />
@@ -69,10 +69,10 @@
               <span class="setlist-position">{{ index + 1 }}</span>
               <div class="setlist-fields">
                 <v-autocomplete
-                  v-model="item.song_id" label="标准歌曲" :items="songOptions" item-title="title" item-value="id"
+                  v-model="item.song_id" label="标准歌曲" :items="songItems" item-title="title" item-value="id"
                   density="compact" clearable :custom-key-filter="songCustomKeyFilter" :filter-keys="songFilterKeys"
-                  no-data-text="noData.songs" :loading="optionLoading.songs"
-                  @update:menu="handleSongMenuUpdate" @update:search="searchSongs"
+                  no-data-text="noData.songs" :loading="optionLoading.songs || selectedSongLoading"
+                  @update:menu="handleSongMenuUpdate" @update:search="value => searchSongs(value, item.song_id)"
                 />
                 <v-text-field v-model.trim="item.version_label" label="版本" density="compact" />
                 <v-select v-model="item.confidence" label="确认级别" :items="confidenceItems" density="compact" />
@@ -115,6 +115,7 @@
 import { useTimer } from '@vuetify/v0'
 import { VueDraggable } from 'vue-draggable-plus'
 import type { FilterFunction } from 'vuetify'
+import { useConcertRelationOptions } from '@/composables/useConcertRelationOptions'
 import {
   isApiError,
   CONFIDENCE_LEVELS,
@@ -154,15 +155,20 @@ const currentEvent = ref<EventDTO | null>(null)
 const form = reactive<EventFormState>(emptyForm())
 const setlist = ref<EditableSetlistItem[]>([])
 const tourOptions = ref<TourDTO[]>([])
-const selectedTourLoading = ref(false)
-const tourItems = computed(() => {
-  const id = form.tour_id
-  if (id === null || tourOptions.value.some(tour => tour.id === id)) return tourOptions.value
-  const name = selectedTourLoading.value ? '正在加载巡演…' : '巡演名称不可用'
-  return [{ id, name }, ...tourOptions.value]
-})
 const venueOptions = ref<VenueDTO[]>([])
 const songOptions = ref<SongDTO[]>([])
+const { items: tourItems, loading: selectedTourLoading } = useConcertRelationOptions(
+  tourOptions, () => [form.tour_id], concertAdminApi.getTour,
+  (id, loading) => ({ id, name: loading ? '正在加载巡演…' : '巡演名称不可用' }),
+)
+const { items: venueItems, loading: selectedVenueLoading } = useConcertRelationOptions(
+  venueOptions, () => [form.venue_id], concertAdminApi.getVenue,
+  (id, loading) => ({ id, name: loading ? '正在加载场地…' : '场地名称不可用' }),
+)
+const { items: songItems, loading: selectedSongLoading } = useConcertRelationOptions(
+  songOptions, () => setlist.value.map(item => item.song_id), concertAdminApi.getSong,
+  (id, loading) => ({ id, title: loading ? '正在加载歌曲…' : '歌曲名称不可用' }),
+)
 const visibleSongIds = shallowRef<ReadonlySet<number>>(new Set())
 const songFilterKeys = ['title']
 const filterVisibleSong: FilterFunction = (_value, _query, item) => {
@@ -236,7 +242,6 @@ async function reset() {
     fillCopyForm(props.copySource)
     markUnsavedCopy(version)
   }
-  void loadSelectedTour(form.tour_id, version)
   await Promise.all([loadTours(), loadVenues(), loadSongs()])
   if (version !== resetVersion) return
   if (relationSource) await loadRelations(relationSource.id, version)
@@ -299,6 +304,7 @@ async function save() {
     fillForm(saved)
     if (props.record || props.copySource || setlist.value.length) {
       const savedSetlist = await concertAdminApi.replaceSetlist(saved.id, setlist.value.map(toSetlistInput))
+      mergeOptions(songOptions, savedSetlist.flatMap(item => item.song ? [item.song] : []))
       setlist.value = savedSetlist.map(item => ({ key: crypto.randomUUID(), song_id: item.song_id, version_label: item.version_label ?? '', is_encore: item.is_encore, is_medley: item.is_medley, is_tape_song: item.is_tape_song, confidence: item.confidence, notes: item.notes ?? '' }))
     }
     success.value = props.record ? '演出资料已保存。' : props.copySource ? '场次副本已创建，现在可以继续编辑。' : '场次已创建，现在可以继续维护歌单。'
@@ -400,18 +406,6 @@ function parseSetlistJson(text: string): SetlistJsonItem[] {
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
 
 async function loadTours(q?: string) { await loadOption('tours', () => concertAdminApi.listTours({ page_size: 50, q }), result => mergeOptions(tourOptions, result.items)) }
-async function loadSelectedTour(id: number | null, version: number) {
-  selectedTourLoading.value = id !== null && !tourOptions.value.some(tour => tour.id === id)
-  if (id === null || !selectedTourLoading.value) return
-  try {
-    const tour = await concertAdminApi.getTour(id)
-    if (version === resetVersion && form.tour_id === id) mergeOptions(tourOptions, [tour])
-  } catch {
-    // Keep the saved relationship editable while its label is unavailable.
-  } finally {
-    if (version === resetVersion) selectedTourLoading.value = false
-  }
-}
 async function loadVenues(q?: string) { await loadOption('venues', () => concertAdminApi.listVenues({ page_size: 50, q }), result => mergeOptions(venueOptions, result.items)) }
 async function loadSongs(q?: string) {
   await loadOption('songs', () => concertAdminApi.listSongs({ page_size: 50, q }), (result) => {
@@ -425,9 +419,15 @@ function searchTours(value: string) {
   if (query && query === selectedLabel) return
   void loadTours(query || undefined)
 }
-function searchVenues(value: string) { void loadVenues(value?.trim() || undefined) }
-function searchSongs(value: string) {
-  pendingSongSearch.value = value?.trim() || undefined
+function searchVenues(value: string) {
+  const query = value?.trim()
+  if (query && query === venueItems.value.find(venue => venue.id === form.venue_id)?.name) return
+  void loadVenues(query || undefined)
+}
+function searchSongs(value: string, selectedId: number | null) {
+  const query = value?.trim()
+  if (query && query === songItems.value.find(song => song.id === selectedId)?.title) return
+  pendingSongSearch.value = query || undefined
   visibleSongIds.value = new Set()
   songSearchTimer.stop()
   songSearchTimer.start()

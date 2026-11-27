@@ -36,8 +36,9 @@
           <div v-else class="source-list">
             <article v-for="(item, index) in tourSources" :key="item.key" class="source-row">
               <v-autocomplete
-                v-model="item.source_id" label="资料来源 *" :items="sourceOptions" item-title="display_title" item-value="id"
-                density="compact" clearable no-data-text="noData.sources" :loading="sourceOptionsLoading" @update:search="searchSources"
+                v-model="item.source_id" label="资料来源 *" :items="sourceItems" item-title="display_title" item-value="id"
+                density="compact" clearable no-data-text="noData.sources" :loading="sourceOptionsLoading || selectedSourceLoading"
+                @update:search="value => searchSources(value, item.source_id)"
               />
               <v-select v-model="item.relation_type" label="关联类型" :items="sourceRelationItems" density="compact" />
               <v-checkbox v-model="item.is_primary" label="主要来源" density="compact" hide-details />
@@ -127,6 +128,7 @@ import {
   type VenueDTO,
 } from '@/api'
 import { isApiError } from '@/api'
+import { useConcertRelationOptions } from '@/composables/useConcertRelationOptions'
 import {
   confidenceLabels, enumItems, songStatusLabels, sourceRelationLabels, sourceReliabilityLabels,
   sourceTypeLabels, timezoneSuggestions, toNullable, tourStatusLabels,
@@ -159,6 +161,11 @@ const currentTour = ref<TourDTO | null>(null)
 const currentSong = ref<SongDTO | null>(null)
 const tourSources = ref<EditableTourSource[]>([])
 const sourceOptions = ref<SourceOption[]>([])
+const { items: sourceItems, loading: selectedSourceLoading } = useConcertRelationOptions(
+  sourceOptions, () => tourSources.value.map(item => item.source_id),
+  async id => toSourceOption(await concertAdminApi.getSource(id)),
+  (id, loading) => ({ id, display_title: loading ? '正在加载资料来源…' : '资料来源名称不可用' }),
+)
 const relationsLoading = ref(false)
 const relationsLoadFailed = ref(false)
 const sourceOptionsLoading = ref(false)
@@ -283,6 +290,7 @@ async function save() {
       currentTour.value = tour
       if (props.record) {
         const savedSources = await concertAdminApi.replaceTourSources(tour.id, tourSources.value.map(toTourSourceInput))
+        mergeSourceOptions(savedSources.flatMap(item => item.source ? [item.source] : []))
         tourSources.value = savedSources.map(item => ({
           key: crypto.randomUUID(), source_id: item.source_id, relation_type: item.relation_type,
           is_primary: item.is_primary, note: item.note ?? '',
@@ -336,10 +344,17 @@ async function loadSourceOptions(q?: string) {
   } catch { /* 已选来源仍可继续编辑 */ }
   finally { if (request === sourceRequest) sourceOptionsLoading.value = false }
 }
-function searchSources(value: string) { void loadSourceOptions(value?.trim() || undefined) }
+function searchSources(value: string, selectedId: number | null) {
+  const query = value?.trim()
+  if (query && query === sourceItems.value.find(source => source.id === selectedId)?.display_title) return
+  void loadSourceOptions(query || undefined)
+}
+function toSourceOption(item: SourceDTO): SourceOption {
+  return { ...item, display_title: item.title || item.publisher || item.url }
+}
 function mergeSourceOptions(items: SourceDTO[]) {
   const options = new Map(sourceOptions.value.map(item => [item.id, item]))
-  items.forEach(item => options.set(item.id, { ...item, display_title: item.title || item.publisher || item.url }))
+  items.forEach(item => options.set(item.id, toSourceOption(item)))
   sourceOptions.value = [...options.values()]
 }
 function isSongSinger(value: string): value is SongSinger { return SONG_SINGERS.includes(value as SongSinger) }
