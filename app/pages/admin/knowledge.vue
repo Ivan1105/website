@@ -450,15 +450,16 @@ async function confirmDelete() {
     else if (section.value === 'venues') await concertAdminApi.deleteVenue(item.id)
     else if (section.value === 'songs') await concertAdminApi.deleteSong(item.id)
     else await concertAdminApi.deleteSource(item.id)
-    closeDelete()
-    successMessage.value = `${currentConfig.value.singular}已删除`
-    successOpen.value = true
-    await loadItems(items.value.length === 1 && pagination.value.page > 0 ? pagination.value.page - 1 : pagination.value.page)
   } catch (caught) {
     deleteError.value = isApiError(caught) ? caught.message : '删除失败，请稍后重试。'
+    return
   } finally {
     deleting.value = false
   }
+  closeDelete()
+  successMessage.value = `${currentConfig.value.singular}已删除`
+  successOpen.value = true
+  await loadItems(items.value.length === 1 && pagination.value.page > 0 ? pagination.value.page - 1 : pagination.value.page)
 }
 
 function primaryText(item: KnowledgeRecord): string {
