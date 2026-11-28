@@ -3444,7 +3444,6 @@ onBeforeUnmount(() => {
 }
 
 .message-avatar {
-  margin-top: 25px;
   flex-shrink: 0;
 }
 
