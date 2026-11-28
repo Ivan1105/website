@@ -28,12 +28,59 @@ export type EmotionOverviewDTO = { status: 'paused' } | {
   timeline: { appliedAt: string; categories: EmotionCategoryDTO[]; delta: EmotionValuesDTO }[]
 }
 
+export interface VenuePresentation {
+  kind: 'tour_location'
+  tour: { tour_id: number; name: string }
+  venues: VenuePresentationItem[]
+}
+
+export interface VenuePresentationItem {
+  venue_id: number
+  name: string
+  city: string
+  country_code: string | null
+  address: string | null
+  latitude: number | null
+  longitude: number | null
+  events: { local_date: string | null; local_start_time: string | null }[]
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isNullableString(value: unknown): boolean {
+  return value === null || typeof value === 'string'
+}
+
+function isId(value: unknown): boolean {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+
+function isCoordinate(value: unknown, limit: number): boolean {
+  return value === null || (typeof value === 'number' && Math.abs(value) <= limit)
+}
+
+function parseVenuePresentation(value: unknown): VenuePresentation | undefined {
+  if (!isRecord(value) || value.kind !== 'tour_location' || !isRecord(value.tour)
+    || !isId(value.tour.tour_id) || typeof value.tour.name !== 'string' || !Array.isArray(value.venues)
+    || !value.venues.length) return
+  if (!value.venues.every(venue => isRecord(venue) && isId(venue.venue_id)
+    && typeof venue.name === 'string' && typeof venue.city === 'string'
+    && isNullableString(venue.country_code) && isNullableString(venue.address)
+    && isCoordinate(venue.latitude, 90) && isCoordinate(venue.longitude, 180)
+    && Array.isArray(venue.events) && venue.events.every(event => isRecord(event)
+      && isNullableString(event.local_date) && isNullableString(event.local_start_time)))) return
+  return value as unknown as VenuePresentation
+}
+
 export interface MessageDTO {
   id: string
   role: 'user' | 'assistant' | 'signal'
   content: string
   createdAt: string
   sources: MessageSourceDTO[]
+  presentations: VenuePresentation[]
   attachments?: ChatImageAttachmentDTO[]
 }
 
@@ -171,6 +218,7 @@ export type ChatRunStreamEvent =
   | ChatRunMessageStartEvent
   | ChatRunTextEvent
   | ChatRunSourceEvent
+  | { type: 'presentation'; run_id: string; message_id: string; presentation: VenuePresentation }
   | ChatRunToolCallEvent
   | ChatRunToolResultEvent
   | ChatRunDoneEvent
@@ -193,7 +241,7 @@ export const useChatApi = () => {
 
     async getMessages(threadId: string, page = 0, pageSize = 20): Promise<QueryMessagesDTO> {
       type QueryMessagesWireDTO = Omit<QueryMessagesDTO, 'messages'> & {
-        messages: Array<Omit<MessageDTO, 'sources'> & { sources?: MessageSourceDTO[] }>
+        messages: Array<Omit<MessageDTO, 'sources' | 'presentations'> & { sources?: MessageSourceDTO[]; presentations?: unknown[] }>
       }
       const resp = await $api<QueryMessagesWireDTO | Envelope<QueryMessagesWireDTO>>(`/chatbox/queryMessages/${encodeURIComponent(threadId)}`, {
         method: 'GET',
@@ -208,8 +256,23 @@ export const useChatApi = () => {
         messages: result.messages.map(message => ({
           ...message,
           sources: Array.isArray(message.sources) ? message.sources : [],
+          presentations: Array.isArray(message.presentations)
+            ? message.presentations.map(parseVenuePresentation).filter(value => value !== undefined)
+            : [],
         })),
       }
+    },
+
+    async getVenueMapImage(venueId: number): Promise<string> {
+      const response = await $api<Envelope<{ venue_id: number; image_url: string }>>(
+        '/chatbox/venues/' + venueId + '/map-image', { method: 'POST' },
+      )
+      const data = unwrap(response)
+      const url = new URL(data.image_url)
+      if (data.venue_id !== venueId || url.protocol !== 'https:' || url.username || url.password) {
+        throw new Error('Invalid venue map response')
+      }
+      return url.href
     },
 
     async createThread(agentName: string): Promise<CreateThreadDTO> {
@@ -302,7 +365,7 @@ export const useChatApi = () => {
 
         if (!currentEventName && !chunk) return
         if (currentEventName === 'ping') return
-        if (!['message_start', 'text', 'source', 'tool_call', 'tool_result', 'done', 'error'].includes(currentEventName)) return
+        if (!['message_start', 'text', 'source', 'presentation', 'tool_call', 'tool_result', 'done', 'error'].includes(currentEventName)) return
 
         let payload: unknown
         try {
@@ -316,6 +379,8 @@ export const useChatApi = () => {
         }
 
         const event = payload as Record<string, unknown>
+        // Older backends emit a bare presentation, which has no message association.
+        if (currentEventName === 'presentation' && event.run_id === undefined) return
         const eventRunId = requireString(event, 'run_id', payload)
         if (eventRunId !== runId) {
           throw new ApiError('回复流运行标识不匹配', resp.status, payload)
@@ -340,6 +405,16 @@ export const useChatApi = () => {
               content: event.content,
             })
             break
+          case 'presentation': {
+            const presentation = parseVenuePresentation(event.presentation)
+            if (presentation) onEvent({
+              type: currentEventName,
+              run_id: eventRunId,
+              message_id: requireString(event, 'message_id', payload),
+              presentation,
+            })
+            break
+          }
           case 'source':
             onEvent({
               type: currentEventName,

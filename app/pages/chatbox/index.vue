@@ -114,9 +114,9 @@
                 <span>继续向上查看更早的消息</span>
               </template>
             </div>
-            <article v-for="msg in currentMessages" :key="msg.key" class="message-row"
+            <article v-for="msg in displayedMessages" :key="msg.key" class="message-row"
               :class="{ 'message-self': msg.role === 'user', 'message-signal': msg.role === 'signal' || msg.role === 'stream-error' }"
-              :aria-label="msg.role === 'user' ? '我的消息' : msg.role === 'signal' ? '系统提醒' : msg.role === 'stream-error' ? '回复错误' : '回复'">
+              :aria-label="msg.venueCard ? '场馆地图' : msg.role === 'user' ? '我的消息' : msg.role === 'signal' ? '系统提醒' : msg.role === 'stream-error' ? '回复错误' : '回复'">
               <div v-if="msg.role === 'signal'" class="signal-message">
                 <span>触发系统提醒</span>
                 <span aria-hidden="true">·</span>
@@ -138,9 +138,11 @@
                   <v-icon v-else :icon="msg.role === 'user' ? 'mdi-account-outline' : 'mdi-chat-outline'" size="18"
                     :color="msg.role === 'user' ? undefined : 'secondary'" />
                 </v-avatar>
-                <div class="message-bubble-wrapper">
+                <div class="message-bubble-wrapper" :class="{ 'message-venue-wrapper': msg.venueCard }">
                   <span class="message-author">{{ msg.role === 'user' ? '我' : currentConversation?.display_name }}</span>
-                  <div class="message-bubble" :class="{
+                  <ChatVenueCard v-if="msg.venueCard" :venue="msg.venueCard.venue"
+                    :tour-name="msg.venueCard.tourName" :load-map="loadVenueMap" />
+                  <div v-else class="message-bubble" :class="{
                     'bubble-self': msg.role === 'user',
                     'bubble-other': msg.role !== 'user',
                     'bubble-images-only': msg.role === 'user' && msg.attachments?.length && !msg.content.trim(),
@@ -886,7 +888,8 @@ interface ToolCallState {
   name: string
   status: ToolCallStatus
 }
-type Message = Omit<MessageDTO, 'id' | 'role' | 'sources'> & {
+type Message = Omit<MessageDTO, 'id' | 'role' | 'sources' | 'presentations'> & {
+  presentations?: MessageDTO['presentations']
   key: string
   id?: string
   role: MessageDTO['role'] | 'stream-error'
@@ -927,8 +930,20 @@ const sourceHostname = (url: string) => {
     return url
   }
 }
+const venueMapRequests = new Map<number, Promise<string>>()
+const loadVenueMap = (venueId: number): Promise<string> => {
+  const existing = venueMapRequests.get(venueId)
+  if (existing) return existing
+  const request = chatApi.getVenueMapImage(venueId).catch((error: unknown) => {
+    venueMapRequests.delete(venueId)
+    throw error
+  })
+  venueMapRequests.set(venueId, request)
+  return request
+}
 const toHistoryMessage = (message: MessageDTO | ActiveRunDTO['user_message']): Message => ({
   ...message,
+  presentations: 'presentations' in message ? message.presentations : [],
   sources: 'sources' in message ? normalizeMessageSources(message.sources) : [],
   key: `history:${message.id}`,
 })
@@ -945,6 +960,19 @@ const renderAssistantMessage = (message: Message) => {
 const conversations = ref<ConversationDTO[]>([])
 const currentConversationId = ref('')
 const currentMessages = ref<Message[]>([])
+const displayedMessages = computed(() => currentMessages.value.flatMap<Message & {
+  venueCard?: { venue: MessageDTO['presentations'][number]['venues'][number]; tourName: string }
+}>(message => {
+  if (!message.presentations?.length) return [message]
+  const cards = message.presentations.flatMap(presentation => presentation.venues.map(venue => ({
+    key: `${message.key}:venue-map:${presentation.tour.tour_id}:${venue.venue_id}`,
+    role: 'assistant',
+    content: '',
+    createdAt: message.createdAt,
+    venueCard: { venue, tourName: presentation.tour.name },
+  } as const)))
+  return [message, ...cards]
+}))
 const imagePreview = shallowRef<{
   urls: string[]
   thumbnails: HTMLImageElement[]
@@ -1993,6 +2021,8 @@ const streamActiveRun = async (runId: string, replyKey: string, threadId: string
   let currentStreamMessageKey: string | null = null
   let hasSeenMessageStart = false
   const messageKeysByServerId = new Map<string, string>()
+  const pendingPresentations: MessageDTO['presentations'] = []
+  let finalReplyKey: string | undefined
 
   const ensureStreamMessage = (ordinal: number) => {
     const messageKey = `run:${runId}:message:${ordinal}`
@@ -2026,6 +2056,7 @@ const streamActiveRun = async (runId: string, replyKey: string, threadId: string
 
     if (!initializedMessageKeys.has(messageKey)) {
       message.content = ''
+      message.presentations = []
       message.loading = true
       message.toolCalls = []
       message.sources = []
@@ -2052,8 +2083,9 @@ const streamActiveRun = async (runId: string, replyKey: string, threadId: string
     const previousMessage = currentStreamMessageKey
       ? currentMessages.value.find(item => item.key === currentStreamMessageKey)
       : null
-    const reuseImplicitMessage = !hasSeenMessageStart && messageOrdinal === 1
-    if (!reuseImplicitMessage) messageOrdinal += 1
+    const reuseCurrentMessage = previousMessage
+      && (!previousMessage.content.trim() || (!hasSeenMessageStart && messageOrdinal === 1))
+    if (!reuseCurrentMessage) messageOrdinal += 1
     hasSeenMessageStart = true
 
     const message = ensureStreamMessage(messageOrdinal)
@@ -2076,9 +2108,16 @@ const streamActiveRun = async (runId: string, replyKey: string, threadId: string
   }
 
   const handleStreamEvent = (event: ChatRunStreamEvent) => {
-    if (event.type === 'done') return
+    if (event.type === 'done') {
+      const reply = currentMessages.value.find(message => message.key === finalReplyKey)
+      if (reply && pendingPresentations.length) reply.presentations = pendingPresentations.slice()
+      pendingPresentations.length = 0
+      nextTick(scrollToBottom)
+      return
+    }
 
     if (event.type === 'error') {
+      pendingPresentations.length = 0
       const errorMessageKey = `run:${runId}:error`
       currentMessages.value = currentMessages.value.filter(message => !activeStreamMessageKeys.has(message.key))
       const existingError = currentMessages.value.find(message => message.key === errorMessageKey)
@@ -2103,6 +2142,19 @@ const streamActiveRun = async (runId: string, replyKey: string, threadId: string
     } else if (event.type === 'text') {
       const message = ensureMessageForEvent(event.message_id)
       message.content += event.content
+      if (event.content.trim()) finalReplyKey = message.key
+    } else if (event.type === 'presentation') {
+      finalReplyKey = undefined
+      const { presentation } = event
+      const seen = new Set(pendingPresentations
+        .filter(item => item.tour.tour_id === presentation.tour.tour_id)
+        .flatMap(item => item.venues.map(venue => venue.venue_id)))
+      const venues = presentation.venues.filter(venue => {
+        if (seen.has(venue.venue_id)) return false
+        seen.add(venue.venue_id)
+        return true
+      })
+      if (venues.length) pendingPresentations.push({ ...presentation, venues })
     } else if (event.type === 'source') {
       const source = normalizeMessageSource({
         id: event.source_id,
@@ -2145,7 +2197,7 @@ const streamActiveRun = async (runId: string, replyKey: string, threadId: string
   } catch (error) {
     if (currentStreamVersion === streamVersion && !controller.signal.aborted) {
       currentMessages.value = currentMessages.value.filter(message => (
-        !activeStreamMessageKeys.has(message.key) || message.content.trim().length > 0 || Boolean(message.sources?.length)
+        !activeStreamMessageKeys.has(message.key) || message.content.trim().length > 0 || Boolean(message.sources?.length || message.presentations?.length)
       ))
       if (!handleUnauthorized(error)) showError('回复连接中断，刷新页面可继续获取。')
     }
@@ -3410,6 +3462,10 @@ onBeforeUnmount(() => {
 
 .message-self .message-bubble-wrapper {
   align-items: end;
+}
+
+.message-venue-wrapper {
+  width: 28rem;
 }
 
 .message-author {
