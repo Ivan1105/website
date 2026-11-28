@@ -17,11 +17,6 @@
           <div><p class="eyebrow">USERS</p><h2>用户管理</h2><p class="muted">查看用户、调整账户状态并重置密码。</p></div>
           <v-icon icon="mdi-arrow-right" class="admin-entry-arrow" />
         </nuxt-link>
-        <nuxt-link to="/admin/knowledge" class="admin-entry surface-card admin-entry-primary">
-          <span class="admin-entry-icon"><v-icon icon="mdi-database-edit-outline" size="30" /></span>
-          <div><p class="eyebrow">KNOWLEDGE</p><h2>资料库维护</h2><p class="muted">维护巡演、场次、歌单、场地、歌曲与来源。</p></div>
-          <v-icon icon="mdi-arrow-right" class="admin-entry-arrow" />
-        </nuxt-link>
       </div>
     </section>
   </div>
@@ -40,7 +35,6 @@ useSeoMeta({ title: '管理中心 · Ivan1105' })
 .admin-home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .admin-entry { min-height: 210px; padding: 28px; display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 20px; color: var(--site-text); text-decoration: none; border: 1px solid var(--site-border); transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease; }
 .admin-entry:hover { transform: translateY(-3px); border-color: #39c5bb; box-shadow: 0 20px 50px rgb(24 59 56 / 10%); }
-.admin-entry-primary { background: linear-gradient(145deg, #fff 45%, rgb(57 197 187 / 12%)); }
 .admin-entry-icon { width: 58px; height: 58px; border-radius: 18px; display: grid; place-items: center; color: #183b38; background: rgb(57 197 187 / 24%); }
 .admin-entry h2 { margin: 4px 0 10px; font-size: 1.45rem; }
 .admin-entry-arrow { align-self: center; color: var(--site-muted); }

@@ -90,6 +90,7 @@ const navItems = [
   { label: '首页', to: '/' },
   { label: '智能体', to: '/chatbox' },
   { label: '日历', to: '/calendar' },
+  { label: '演出', to: '/live' },
 ]
 
 const accountName = computed(() => appStore.userInfo?.username ?? '个人中心')
@@ -334,5 +335,7 @@ onMounted(async () => {
 @media (max-width: 420px) {
   .brand-copy { display: none; }
   .nav-link { padding-inline: 8px; }
+  .nav-account-name { display: none; }
+  .nav-account-placeholder { width: 40px; }
 }
 </style>

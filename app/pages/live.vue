@@ -3,12 +3,10 @@
     <section class="knowledge-shell" aria-labelledby="knowledge-title">
       <header class="knowledge-heading">
         <div>
-          <p class="eyebrow">KNOWLEDGE / 资料库</p>
-          <h1 id="knowledge-title">演唱会资料维护<span>。</span></h1>
-          <p class="muted">维护巡演、演出场次、歌单、场地、歌曲和资料来源。</p>
+          <h1 id="knowledge-title">演出<span>。</span></h1>
+          <p class="muted">浏览巡演、演出场次、歌单、场地、歌曲和资料来源。</p>
         </div>
-        <div class="knowledge-heading-actions">
-          <v-btn to="/admin" variant="text" color="secondary" prepend-icon="mdi-arrow-left">返回管理中心</v-btn>
+        <div v-if="canMaintain" class="knowledge-heading-actions">
           <v-btn color="primary" prepend-icon="mdi-plus" @click="openCreate">新增{{ currentConfig.singular }}</v-btn>
         </div>
       </header>
@@ -51,12 +49,12 @@
         </div>
         <div v-else-if="!items.length && !error" class="knowledge-state">
           <span class="knowledge-state-icon"><v-icon :icon="currentConfig.icon" size="30" /></span>
-          <div><h2>暂无{{ currentConfig.label }}</h2><p class="muted">可以从右上角新增第一条记录。</p></div>
+          <div><h2>暂无{{ currentConfig.label }}</h2><p v-if="canMaintain" class="muted">可以从右上角新增资料。</p></div>
         </div>
 
         <div v-else class="knowledge-table-wrap" :aria-busy="loading">
           <v-table class="knowledge-table" hover>
-            <thead><tr><th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th><th>{{ currentConfig.primaryColumn }}</th><th>{{ currentConfig.secondaryColumn }}</th><th v-if="section === 'events'">含葱量</th><th>状态</th><th class="actions-column">操作</th></tr></thead>
+            <thead><tr><th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th><th>{{ currentConfig.primaryColumn }}</th><th>{{ currentConfig.secondaryColumn }}</th><th v-if="section === 'events'">含葱量</th><th>状态</th><th v-if="canMaintain" class="actions-column">操作</th></tr></thead>
             <tbody>
               <tr v-for="item in items" :key="`${section}-${item.id}`">
                 <td v-if="section === 'songs'" class="vocalist-column">
@@ -83,7 +81,7 @@
                 <td>{{ secondaryText(item) }}</td>
                 <td v-if="section === 'events'">{{ isEvent(item) && item.miku_percent !== null ? `${item.miku_percent}%（${item.miku_solo_count}/${item.setlist_count}）` : '—' }}</td>
                 <td><v-chip size="small" variant="tonal" :color="statusColor(item)">{{ statusText(item) }}</v-chip></td>
-                <td class="actions-column">
+                <td v-if="canMaintain" class="actions-column">
                   <v-btn
                     v-if="section === 'events'" icon="mdi-content-copy" variant="text" size="small"
                     :aria-label="`复制${primaryText(item)}`" @click="openCopy(item)"
@@ -104,7 +102,7 @@
     </section>
 
     <v-navigation-drawer
-      :model-value="editorOpen" location="right" temporary :width="mobile ? '100%' : 800" class="knowledge-drawer"
+      v-if="canMaintain" :model-value="editorOpen" location="right" temporary :width="mobile ? '100%' : 800" class="knowledge-drawer"
       @update:model-value="handleDrawerModel"
     >
       <ConcertEventEditor
@@ -126,7 +124,7 @@
       <v-list v-else-if="!setlistError" lines="two" class="setlist-list" aria-label="场次歌单"><v-list-item v-for="item in visibleSetlistItems" :key="item.id" class="setlist-item"><template #prepend><span class="setlist-vocalist-marker" role="img" :aria-label="`歌手颜色：${item.song?.singer || '其他或未设置'}`"><span v-for="color in setlistVocalistColors(item)" :key="color" class="setlist-vocalist-segment" :style="{ backgroundColor: `var(--vocalist-${color})` }" /></span><span class="setlist-position-wrap"><span class="setlist-position">{{ item.position }}</span><span v-if="item.is_tape_song" class="setlist-tape-mark" aria-label="彩带曲">🎊</span></span></template><v-list-item-title>{{ item.song?.title ?? `歌曲 #${item.song_id ?? '未知'}` }}<span v-if="item.version_label" class="setlist-version">（{{ item.version_label }}）</span></v-list-item-title><v-list-item-subtitle><span class="setlist-meta"><span>{{ [item.song?.singer || '歌手未设置', item.song?.producer].filter(Boolean).join(' / ') }}</span></span><span v-if="item.is_encore || item.is_medley || item.is_tape_song || item.notes" class="setlist-details">{{ [item.is_encore ? '返场' : '', item.is_medley ? 'Medley' : '', item.is_tape_song ? '彩带曲' : '', item.notes ?? ''].filter(Boolean).join(' · ') }}</span></v-list-item-subtitle></v-list-item></v-list>
     </v-navigation-drawer>
 
-    <v-dialog v-model="deleteOpen" max-width="520" :persistent="deleting">
+    <v-dialog v-if="canMaintain" v-model="deleteOpen" max-width="520" :persistent="deleting">
       <v-card title="确认删除">
         <v-card-text>
           <p>确定删除 <strong>{{ deletingItem ? primaryText(deletingItem) : '' }}</strong> 吗？</p>
@@ -137,7 +135,7 @@
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="discardOpen" max-width="500" persistent>
+    <v-dialog v-if="canMaintain" v-model="discardOpen" max-width="500" persistent>
       <v-card title="放弃未保存的修改？">
         <v-card-text><p>当前编辑内容尚未保存。继续操作将丢失这些修改。</p></v-card-text>
         <v-card-actions><v-spacer /><v-btn variant="text" @click="cancelDiscard">继续编辑</v-btn><v-btn color="error" @click="confirmDiscard">放弃修改</v-btn></v-card-actions>
@@ -155,16 +153,22 @@ import ConcertReferenceEditor from '@/components/admin/ConcertReferenceEditor.vu
 import {
   EVENT_STATUSES, EVENT_TYPES, SONG_STATUSES, SOURCE_RELIABILITIES, SOURCE_TYPES, TOUR_STATUSES,
   isApiError, useConcertAdminApi,
-  type BaseConcertDTO, type ConcertPaginationDTO, type ConcertResource, type EventDTO,
-  type SetlistItemDTO, type SongDTO, type SourceDTO, type TourDTO, type VenueDTO,
+  type ConcertPaginationDTO, type ConcertResource, type EventDTO,
+  type SongDTO, type SourceDTO, type TourDTO, type VenueDTO,
 } from '@/api'
+import {
+  useConcertReadApi,
+  type PublicEventDTO, type PublicSetlistItemDTO, type PublicSongDTO, type PublicSourceDTO, type PublicTourDTO, type PublicVenueDTO,
+} from '@/api/concert-admin'
 import { useAppStore } from '@/stores/app'
 import {
-  confidenceLabels, enumItems, eventStatusLabels, eventTypeLabels, formatDate,
+  enumItems, eventStatusLabels, eventTypeLabels, formatDate,
   songStatusLabels, sourceReliabilityLabels, sourceTypeLabels, tourStatusLabels,
 } from '@/utils/concert-admin'
 
-type KnowledgeRecord = EventDTO | TourDTO | VenueDTO | SongDTO | SourceDTO
+type KnowledgeRecord = PublicEventDTO | PublicTourDTO | PublicVenueDTO | PublicSongDTO | PublicSourceDTO
+type EditableRecord = EventDTO | ReferenceRecord
+type ViewSetlistItem = PublicSetlistItemDTO & { notes?: string | null }
 type ReferenceRecord = TourDTO | VenueDTO | SongDTO | SourceDTO
 type VocalistColor = 'miku' | 'rin' | 'len' | 'luka' | 'meiko' | 'kaito' | 'teto' | 'other'
 interface SectionConfig { value: ConcertResource; label: string; singular: string; icon: string; primaryColumn: string; secondaryColumn: string; searchPlaceholder: string }
@@ -192,6 +196,10 @@ const router = useRouter()
 const appStore = useAppStore()
 const { mobile } = useDisplay()
 const { concertAdminApi } = useConcertAdminApi()
+const concertReadApi = useConcertReadApi()
+const canMaintain = computed(() => appStore.authInitialized && !appStore.userInfoLoading
+  && !appStore.userInfoError && appStore.isLoggedIn && appStore.userInfo?.role === 'admin')
+const browseApi = computed(() => canMaintain.value ? concertAdminApi : concertReadApi)
 const section = ref<ConcertResource>(parseSection(route.query.section))
 const selectedTourId = ref<number | null>(section.value === 'events' ? parseTourId(route.query.tour_id) : null)
 const selectedTourName = ref<string | null>(null)
@@ -199,11 +207,11 @@ const items = ref<KnowledgeRecord[]>([])
 const pagination = ref<ConcertPaginationDTO>({ page: 0, page_size: PAGE_SIZE, total: 0, has_more: false })
 const search = ref('')
 const filter = ref<string | null>(null)
-const loading = ref(false)
+const loading = ref(true)
 const error = ref<string | null>(null)
 const editorOpen = ref(false)
 const referenceEditorVersion = ref(0)
-const editingRecord = ref<KnowledgeRecord | null>(null)
+const editingRecord = ref<EditableRecord | null>(null)
 const copyingRecord = ref<EventDTO | null>(null)
 const dirty = ref(false)
 const deleteOpen = ref(false)
@@ -216,8 +224,8 @@ const pendingRoute = ref<string | null>(null)
 const successOpen = ref(false)
 const successMessage = ref('保存成功')
 const setlistDrawerOpen = ref(false)
-const setlistEvent = ref<EventDTO | null>(null)
-const setlistItems = ref<SetlistItemDTO[]>([])
+const setlistEvent = ref<PublicEventDTO | null>(null)
+const setlistItems = ref<ViewSetlistItem[]>([])
 const mikuOnly = ref(false)
 const mikuSoloItems = computed(() => setlistItems.value.filter(item => {
   const vocalists = setlistVocalistColors(item)
@@ -239,7 +247,7 @@ const filterItems = computed(() => {
   return []
 })
 
-useSeoMeta({ title: '资料库维护 · Ivan1105' })
+useSeoMeta({ title: '演出 · Ivan1105' })
 
 let pageOverflow = { html: '', body: '' }
 let pageScrollLocked = false
@@ -269,6 +277,27 @@ const listStates = new Map<string, { search: string; filter: string | null; page
 const sectionTours = new Map<ConcertResource, number | null>()
 const listStateKey = (resource: ConcertResource, tourId: number | null) => `${resource}:${tourId ?? ''}`
 let listRequestVersion = 0
+let setlistRequestVersion = 0
+let tourRequestVersion = 0
+
+watch(canMaintain, (allowed) => {
+  if (!allowed) {
+    editorOpen.value = false
+    editingRecord.value = null
+    copyingRecord.value = null
+    dirty.value = false
+    closeDelete()
+    cancelDiscard()
+    successOpen.value = false
+  }
+  if (setlistEvent.value && setlistDrawerOpen.value) {
+    setlistItems.value = []
+    void loadSetlist(setlistEvent.value)
+  }
+  items.value = []
+  void loadSelectedTour()
+  void loadItems(pagination.value.page)
+})
 
 watch(() => [route.query.section, route.query.tour_id] as const, ([sectionQuery, tourIdQuery]) => {
   const nextSection = parseSection(sectionQuery)
@@ -315,16 +344,17 @@ async function loadItems(page: number) {
       if (section.value === 'sources') query.source_type = filter.value
       else query.status = filter.value
     }
-    const result = section.value === 'events' ? await concertAdminApi.listEvents(query)
-      : section.value === 'tours' ? await concertAdminApi.listTours(query)
-        : section.value === 'venues' ? await concertAdminApi.listVenues(query)
-          : section.value === 'songs' ? await concertAdminApi.listSongs(query)
-            : await concertAdminApi.listSources(query)
+    const api = browseApi.value
+    const result = section.value === 'events' ? await api.listEvents(query)
+      : section.value === 'tours' ? await api.listTours(query)
+        : section.value === 'venues' ? await api.listVenues(query)
+          : section.value === 'songs' ? await api.listSongs(query)
+            : await api.listSources(query)
     if (version !== listRequestVersion) return
     items.value = result.items
     pagination.value = result.pagination
   } catch (caught) {
-    if (version === listRequestVersion) handleApiError(caught, '暂时无法加载资料，请稍后重试。')
+    if (version === listRequestVersion) error.value = isApiError(caught) ? caught.message : '暂时无法加载资料，请稍后重试。'
   } finally {
     if (version === listRequestVersion) loading.value = false
   }
@@ -332,27 +362,29 @@ async function loadItems(page: number) {
 
 function applyFilters() { void loadItems(0) }
 function clearSearch() { search.value = ''; void loadItems(0) }
-function openCreate() { referenceEditorVersion.value += 1; editingRecord.value = null; copyingRecord.value = null; dirty.value = false; editorOpen.value = true }
-function openEdit(item: KnowledgeRecord) { editingRecord.value = item; copyingRecord.value = null; dirty.value = false; editorOpen.value = true }
-function openSetlist(item: EventDTO) { runGuarded(() => { setlistEvent.value = item; mikuOnly.value = false; setlistItems.value = []; setlistError.value = null; setlistDrawerOpen.value = true; void loadSetlist(item) }) }
-async function loadSetlist(event: EventDTO) {
+function openCreate() { if (!canMaintain.value) return; referenceEditorVersion.value += 1; editingRecord.value = null; copyingRecord.value = null; dirty.value = false; editorOpen.value = true }
+function openEdit(item: KnowledgeRecord) { if (!canMaintain.value || !isEditableRecord(item)) return; editingRecord.value = item; copyingRecord.value = null; dirty.value = false; editorOpen.value = true }
+function openSetlist(item: PublicEventDTO) { runGuarded(() => { setlistEvent.value = item; mikuOnly.value = false; setlistItems.value = []; setlistError.value = null; setlistDrawerOpen.value = true; void loadSetlist(item) }) }
+async function loadSetlist(event: PublicEventDTO) {
+  const version = ++setlistRequestVersion
+  setlistError.value = null
   setlistLoading.value = true
   try {
-    const result = await concertAdminApi.getSetlist(event.id)
-    if (setlistEvent.value?.id === event.id) setlistItems.value = result
+    const result = await browseApi.value.getSetlist(event.id)
+    if (version === setlistRequestVersion && setlistEvent.value?.id === event.id) setlistItems.value = result
   } catch (caught) {
-    if (setlistEvent.value?.id === event.id) setlistError.value = isApiError(caught) ? caught.message : '暂时无法加载歌单，请稍后重试。'
+    if (version === setlistRequestVersion && setlistEvent.value?.id === event.id) setlistError.value = isApiError(caught) ? caught.message : '暂时无法加载歌单，请稍后重试。'
   } finally {
-    if (setlistEvent.value?.id === event.id) setlistLoading.value = false
+    if (version === setlistRequestVersion && setlistEvent.value?.id === event.id) setlistLoading.value = false
   }
 }
-function closeSetlist() { setlistDrawerOpen.value = false; setlistEvent.value = null; setlistItems.value = []; setlistError.value = null }
-function setlistVocalistColors(item: SetlistItemDTO): VocalistColor[] {
+function closeSetlist() { ++setlistRequestVersion; setlistLoading.value = false; setlistDrawerOpen.value = false; setlistEvent.value = null; setlistItems.value = []; setlistError.value = null }
+function setlistVocalistColors(item: ViewSetlistItem): VocalistColor[] {
   if (!item.song?.singer?.trim()) return ['other']
   return [...new Set(item.song.singer.split(/[、,，/]+/).map(singer => vocalistColorMap[singer.trim()] ?? 'other'))]
 }
-function tourEventsHref(tour: TourDTO): string { return `/admin/knowledge?section=events&tour_id=${tour.id}` }
-function openTourEvents(tour: TourDTO) {
+function tourEventsHref(tour: PublicTourDTO): string { return `/live?section=events&tour_id=${tour.id}` }
+function openTourEvents(tour: PublicTourDTO) {
   runGuarded(() => {
     editorOpen.value = false
     editingRecord.value = null
@@ -362,7 +394,7 @@ function openTourEvents(tour: TourDTO) {
   })
 }
 function openCopy(item: KnowledgeRecord) {
-  if (!('official_name' in item)) return
+  if (!canMaintain.value || !isEditableRecord(item) || !('official_name' in item)) return
   editingRecord.value = null
   copyingRecord.value = item
   dirty.value = false
@@ -388,13 +420,14 @@ function clearTourFilter() {
 }
 
 async function loadSelectedTour() {
+  const version = ++tourRequestVersion
   const tourId = selectedTourId.value
   if (!tourId) { selectedTourName.value = null; return }
   try {
-    const tour = await concertAdminApi.getTour(tourId)
-    if (selectedTourId.value === tourId) selectedTourName.value = tour.name
+    const tour = await browseApi.value.getTour(tourId)
+    if (version === tourRequestVersion && selectedTourId.value === tourId) selectedTourName.value = tour.name
   } catch {
-    if (selectedTourId.value === tourId) selectedTourName.value = null
+    if (version === tourRequestVersion && selectedTourId.value === tourId) selectedTourName.value = null
   }
 }
 
@@ -416,6 +449,7 @@ function confirmDiscard() {
 }
 
 function handleReferenceSaved(record: ReferenceRecord) {
+  if (!canMaintain.value) return
   successMessage.value = `${currentConfig.value.singular}已保存`
   successOpen.value = true
   dirty.value = false
@@ -428,6 +462,7 @@ function handleReferenceSaved(record: ReferenceRecord) {
   void loadItems(pagination.value.page)
 }
 function handleEventSaved(record: EventDTO) {
+  if (!canMaintain.value) return
   const copied = copyingRecord.value !== null
   copyingRecord.value = null
   editingRecord.value = record
@@ -437,11 +472,11 @@ function handleEventSaved(record: EventDTO) {
   void loadItems(pagination.value.page)
 }
 
-function openDelete(item: KnowledgeRecord) { deletingItem.value = item; deleteError.value = null; deleteOpen.value = true }
+function openDelete(item: KnowledgeRecord) { if (!canMaintain.value) return; deletingItem.value = item; deleteError.value = null; deleteOpen.value = true }
 function closeDelete() { if (deleting.value) return; deleteOpen.value = false; deletingItem.value = null; deleteError.value = null }
 async function confirmDelete() {
   const item = deletingItem.value
-  if (!item || deleting.value) return
+  if (!canMaintain.value || !item || deleting.value) return
   deleting.value = true
   deleteError.value = null
   try {
@@ -455,12 +490,16 @@ async function confirmDelete() {
     return
   } finally {
     deleting.value = false
+    if (!canMaintain.value) closeDelete()
   }
+  if (!canMaintain.value) return
   closeDelete()
   successMessage.value = `${currentConfig.value.singular}已删除`
   successOpen.value = true
   await loadItems(items.value.length === 1 && pagination.value.page > 0 ? pagination.value.page - 1 : pagination.value.page)
 }
+
+function isEditableRecord(item: KnowledgeRecord): item is EditableRecord { return 'created_at' in item }
 
 function primaryText(item: KnowledgeRecord): string {
   if ('official_name' in item) return item.official_name
@@ -469,13 +508,13 @@ function primaryText(item: KnowledgeRecord): string {
   if ('url' in item) return item.title || item.publisher || item.url
   return '未命名资料'
 }
-function isTour(item: KnowledgeRecord): item is TourDTO { return section.value === 'tours' && 'organizer' in item }
-function isEvent(item: KnowledgeRecord): item is EventDTO { return section.value === 'events' && 'official_name' in item }
+function isTour(item: KnowledgeRecord): item is PublicTourDTO { return section.value === 'tours' && 'organizer' in item }
+function isEvent(item: KnowledgeRecord): item is PublicEventDTO { return section.value === 'events' && 'official_name' in item }
 function itemSlug(item: KnowledgeRecord): string { return 'slug' in item ? item.slug : `ID ${item.id}` }
 function secondaryText(item: KnowledgeRecord): string {
   if ('official_name' in item) return [formatDate(item.local_date), item.city].filter(Boolean).join(' · ')
   if ('organizer' in item) return [[item.start_date, item.end_date].filter(Boolean).join(' — ') || '日期未设置', item.organizer, `共 ${item.event_count ?? 0} 场`].filter(Boolean).join(' · ')
-  if ('timezone' in item && 'address' in item) return `${item.city}${item.prefecture ? ` · ${item.prefecture}` : ''} · ${item.timezone}`
+  if ('timezone' in item) return `${item.city}${item.prefecture ? ` · ${item.prefecture}` : ''} · ${item.timezone}`
   if ('producer' in item) return [item.singer, item.producer].filter(Boolean).join(' / ') || '歌手与 P主未设置'
   if ('url' in item) return [item.publisher, item.url].filter(Boolean).join(' · ')
   return '—'
@@ -513,10 +552,6 @@ function parseTourId(value: unknown): number | null {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
 }
 function beforeUnload(event: BeforeUnloadEvent) { if (!dirty.value) return; event.preventDefault(); event.returnValue = '' }
-function handleApiError(caught: unknown, fallback: string) {
-  if (isApiError(caught) && caught.status === 401) { appStore.clearAuth(); return }
-  error.value = isApiError(caught) ? caught.message : fallback
-}
 </script>
 
 <style scoped>

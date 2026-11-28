@@ -56,7 +56,7 @@ export function getToken(): string | null {
  * - 自动注入 Authorization: Bearer <token>
  * - 统一错误日志
  */
-export const useHttp = (): { $api: $Fetch } => {
+export const useHttp = ({ authenticated = true, onAuthError }: { authenticated?: boolean; onAuthError?: (status: number, token: string) => void } = {}): { $api: $Fetch } => {
   const runtimeConfig = useRuntimeConfig()
   const baseURL = runtimeConfig.public.apiUrl ?? '/'
 
@@ -64,17 +64,14 @@ export const useHttp = (): { $api: $Fetch } => {
     baseURL,
     timeout: 60000,
     async onRequest({ options }) {
-      const token = getToken()
-      if (token) {
-        options.headers = {
-          ...options.headers,
-          Authorization: `Bearer ${token}`,
-        } as any
-      }
+      const token = authenticated ? getToken() : null
+      if (token) options.headers.set('Authorization', `Bearer ${token}`)
     },
     async onResponseError(ctx: FetchContext) {
       const { response } = ctx
       const status = response?.status ?? 0
+      const token = ctx.options.headers.get('Authorization')?.slice(7)
+      if (token && (status === 401 || status === 403)) onAuthError?.(status, token)
       const data = response?._data
       const message = data?.message ?? ctx.error?.message ?? `HTTP ${status}`
       console.error('[API Error]', status, message)

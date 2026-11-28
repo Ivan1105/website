@@ -1,3 +1,4 @@
+import { useAppStore } from '@/stores/app'
 import { useHttp, unwrap, type Envelope } from './http'
 
 export const TOUR_STATUSES = ['planned', 'ongoing', 'completed', 'cancelled', 'unknown'] as const
@@ -239,10 +240,28 @@ export interface ListQuery {
   [key: string]: string | number | undefined
 }
 
+export type PublicTourDTO = Pick<TourDTO, 'id' | 'slug' | 'name' | 'organizer' | 'start_date' | 'end_date' | 'status' | 'confidence' | 'event_count'>
+export type PublicVenueDTO = Pick<VenueDTO, 'id' | 'slug' | 'name' | 'city' | 'prefecture' | 'timezone'>
+export type PublicSongDTO = Pick<SongDTO, 'id' | 'slug' | 'title' | 'singer' | 'producer' | 'status'>
+export type PublicSourceDTO = Pick<SourceDTO, 'id' | 'url' | 'title' | 'publisher' | 'source_type' | 'reliability'>
+export type PublicEventDTO = Pick<EventDTO, 'id' | 'slug' | 'official_name' | 'event_type' | 'city' | 'local_date' | 'status' | 'confidence' | 'miku_percent' | 'miku_solo_count' | 'setlist_count'>
+export type PublicSetlistItemDTO = Pick<SetlistItemDTO, 'id' | 'position' | 'song_id' | 'version_label' | 'is_encore' | 'is_medley' | 'is_tape_song'> & {
+  song: Pick<SongDTO, 'title' | 'singer' | 'producer'> | null
+}
+
 const encodeId = (id: number) => encodeURIComponent(String(id))
 
 export const useConcertAdminApi = () => {
-  const { $api } = useHttp()
+  const appStore = useAppStore()
+  const { $api } = useHttp({
+    onAuthError(status, token) {
+      if (appStore.token !== token) return
+      if (status === 401) appStore.clearAuth()
+      else if (appStore.userInfo?.role === 'admin') {
+        appStore.setUserInfo({ ...appStore.userInfo, role: 'user' })
+      }
+    },
+  })
 
   const get = async <T>(path: string, query?: ListQuery): Promise<T> => {
     const response = await $api<T | Envelope<T>>(path, { method: 'GET', query })
@@ -310,4 +329,19 @@ export const useConcertAdminApi = () => {
   }
 
   return { concertAdminApi }
+}
+
+export const useConcertReadApi = () => {
+  const { $api } = useHttp({ authenticated: false })
+  const get = async <T>(path: string, query?: ListQuery) => unwrap(await $api<T | Envelope<T>>('/concerts/' + path, { query }))
+
+  return {
+    listTours: (query: ListQuery) => get<ConcertPageDTO<PublicTourDTO>>('tours', query),
+    getTour: (id: number) => get<Pick<TourDTO, 'name'>>('tours/' + encodeId(id)),
+    listEvents: (query: ListQuery) => get<ConcertPageDTO<PublicEventDTO>>('events', query),
+    getSetlist: (id: number) => get<PublicSetlistItemDTO[]>('events/' + encodeId(id) + '/setlist'),
+    listVenues: (query: ListQuery) => get<ConcertPageDTO<PublicVenueDTO>>('venues', query),
+    listSongs: (query: ListQuery) => get<ConcertPageDTO<PublicSongDTO>>('songs', query),
+    listSources: (query: ListQuery) => get<ConcertPageDTO<PublicSourceDTO>>('sources', query),
+  }
 }
