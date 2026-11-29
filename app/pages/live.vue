@@ -84,7 +84,9 @@
           </v-card>
           <v-card v-if="unassignedTourCount !== null && pagination.page + 1 === totalPages" tag="article" variant="outlined" class="series-card series-card-other">
             <a :href="seriesToursHref('unassigned')" class="series-card-link" @click.exact.prevent="openSeriesTours('unassigned')">
-              <div class="series-cover" aria-hidden="true" />
+              <div class="series-cover" aria-hidden="true">
+                <img :src="assetUrl('/live/hatsune-miku.png')" alt="" loading="lazy" decoding="async">
+              </div>
               <div class="series-card-copy">
                 <h2>其他演出</h2>
                 <p class="series-count">{{ unassignedTourCount }} 条巡演</p>
@@ -753,8 +755,8 @@ function beforeUnload(event: BeforeUnloadEvent) { if (!dirty.value) return; even
   background-position: left top;
   background-size: 200% 300%;
 }
-.series-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.series-card-other .series-cover { background-position: right bottom; filter: saturate(.25) brightness(.7); }
+.series-cover img { display: block; width: 100%; height: 100%; object-fit: contain; background: var(--site-soft); }
+.series-card-other .series-cover { background-image: none; }
 .series-card-copy { position: relative; padding: 17px 45px 17px 17px; }
 .series-count { margin: 6px 0 0; color: var(--site-muted); font-size: .84rem; font-variant-numeric: tabular-nums; }
 .series-arrow { position: absolute; inset-inline-end: 16px; top: 18px; color: var(--site-accent); }
