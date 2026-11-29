@@ -128,6 +128,10 @@
         <v-text-field v-model.trim="form.content_hash" label="内容 SHA-256" maxlength="64" counter="64" />
       </template>
 
+      <ConcertTourMediaEditor
+        v-if="resource === 'tours'" ref="mediaEditor" :key="currentTour?.id ?? 0" :tour-id="currentTour?.id ?? null" :disabled="saving"
+        @dirty-change="setMediaDirty"
+      />
       <footer class="editor-actions">
         <v-btn variant="text" :disabled="saving" @click="$emit('cancel')">取消</v-btn>
         <v-btn
@@ -142,6 +146,7 @@
 
 <script setup lang="ts">
 import SongCallbookEditor from './SongCallbookEditor.vue'
+import ConcertTourMediaEditor from './ConcertTourMediaEditor.vue'
 import VenueMapPicker from './VenueMapPicker.vue'
 import {
   SONG_SINGERS,
@@ -192,6 +197,8 @@ const error = ref<string | null>(null)
 const baseline = ref('')
 const baseDirty = ref(false)
 const callbookDirty = ref(false)
+const mediaDirty = ref(false)
+const mediaEditor = useTemplateRef('mediaEditor')
 const currentTour = ref<TourDTO | null>(null)
 const currentSong = ref<SongDTO | null>(null)
 const tourSources = ref<EditableTourSource[]>([])
@@ -264,6 +271,7 @@ async function reset() {
   currentSong.value = props.resource === 'songs' && record && 'producer' in record ? record as SongDTO : null
   baseDirty.value = false
   callbookDirty.value = false
+  mediaDirty.value = false
   tourSources.value = []
   ++seriesRequest
   seriesLoading.value = false
@@ -315,12 +323,13 @@ async function uploadCover(selection: File | File[] | null) {
 }
 
 async function save() {
-  if (saving.value || coverUploading.value) return
+  if (saving.value || coverUploading.value || (props.resource === 'tours' && (relationsLoading.value || relationsLoadFailed.value))) return
   error.value = null
   if (props.resource === 'tours' && tourSources.value.some(item => item.source_id === null)) { error.value = '请选择每条关联的资料来源。'; return }
   if (props.resource === 'tours' && hasDuplicatePrimarySources()) { error.value = '同一关联类型最多只能有一个主要来源。'; return }
   saving.value = true
   try {
+    if (props.resource === 'tours' && await mediaEditor.value?.save() === false) return
     let saved: ReferenceRecord
     if (props.resource === 'series') {
       const input = {
@@ -412,7 +421,8 @@ function toTourSourceInput(item: EditableTourSource): TourSourceInput { return {
 function hasDuplicatePrimarySources() { const types = tourSources.value.filter(item => item.is_primary).map(item => item.relation_type); return new Set(types).size !== types.length }
 function snapshot() { return JSON.stringify({ form, tourSources: tourSources.value.map(({ key: _key, ...item }) => item) }) }
 function setCallbookDirty(value: boolean) { callbookDirty.value = value; emitDirty() }
-function emitDirty() { emit('dirty-change', baseDirty.value || callbookDirty.value) }
+function setMediaDirty(value: boolean) { mediaDirty.value = value; emitDirty() }
+function emitDirty() { emit('dirty-change', baseDirty.value || callbookDirty.value || mediaDirty.value) }
 function markClean() { nextTick(() => { baseline.value = snapshot(); baseDirty.value = false; emitDirty() }) }
 async function loadTourSources(tourId: number, version: number) {
   relationsLoading.value = true
@@ -477,9 +487,9 @@ function localInputToIso(value: string): string | null { return value ? new Date
 .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .section-heading h3 { margin: 3px 0 2px; font-size: 1.12rem; }
 .section-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-.relation-state { min-height: 72px; padding: 20px; border: 1px dashed var(--site-border); border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--site-muted); }
+.reference-editor :deep(.relation-state) { min-height: 72px; padding: 20px; border: 1px dashed var(--site-border); border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--site-muted); }
 .source-list { display: grid; gap: 10px; }
-.source-row { padding: 12px; border: 1px solid var(--site-border); border-radius: 14px; display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(130px, 1fr) auto minmax(140px, 1fr) auto; gap: 8px; align-items: start; }
+.source-row { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(130px, 1fr) auto minmax(140px, 1fr) auto; gap: 8px; align-items: start; }
 .editor-actions { position: sticky; bottom: 0; margin: 12px -26px -24px; padding: 16px 26px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--site-border); background: rgb(var(--v-theme-surface)); }
 @media (max-width: 620px) { .editor-header, .editor-form { padding-inline: 18px; } .form-grid, .source-row { grid-template-columns: 1fr; } .section-heading { flex-direction: column; } .section-actions { justify-content: flex-start; } .editor-actions { margin-inline: -18px; padding-inline: 18px; } }
 </style>

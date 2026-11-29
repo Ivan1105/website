@@ -18,7 +18,7 @@ export type EventStatus = typeof EVENT_STATUSES[number]
 export type SourceType = typeof SOURCE_TYPES[number]
 export type SourceReliability = typeof SOURCE_RELIABILITIES[number]
 export type SourceRelationType = typeof SOURCE_RELATION_TYPES[number]
-export type ConcertResource = 'series' | 'events' | 'tours' | 'venues' | 'songs' | 'sources'
+export type ConcertResource = 'series' | 'events' | 'tours' | 'venues' | 'songs' | 'sources' | 'media'
 
 export interface ConcertPaginationDTO {
   page: number
@@ -216,6 +216,35 @@ export interface EventInput {
   notes?: string | null
 }
 
+export interface TourMediaInput {
+  title: string
+  source: 'BD' | 'TV'
+  event_id: number
+  platform: 'emby' | 'bilibili'
+}
+
+export const mediaSourceItems = ['BD', 'TV'] as const
+export const mediaPlatformLabels: Record<TourMediaInput['platform'], string> = { emby: 'Emby', bilibili: '哔哩哔哩' }
+export const mediaPlatformItems = Object.entries(mediaPlatformLabels).map(([value, title]) => ({ title, value }))
+
+export interface TourMediaDTO extends TourMediaInput {
+  id: number
+  tour_id: number
+}
+
+export interface ConcertMediaDTO extends TourMediaDTO {
+  tour_name: string
+  event_name: string
+  event_date: string | null
+}
+
+export interface TourMediaCollection {
+  items: TourMediaDTO[]
+  version: string
+}
+
+export type ConcertMediaWrite = TourMediaInput & { tour_id: number }
+
 export interface TourSourceInput {
   source_id: number
   relation_type: SourceRelationType
@@ -323,6 +352,11 @@ export const useConcertAdminApi = () => {
     updateTour: (id: number, input: Partial<TourInput>) => patch<TourDTO>(`${base}/tours/${encodeId(id)}`, input),
     deleteTour: (id: number) => remove(`${base}/tours/${encodeId(id)}`),
     getTourSources: (id: number) => get<TourSourceDTO[]>(`${base}/tours/${encodeId(id)}/sources`),
+    getTourMedia: (id: number) => get<TourMediaCollection>(`${base}/tours/${encodeId(id)}/media`),
+    replaceTourMedia: (id: number, items: (TourMediaInput & { id?: number })[], version: string) => put<TourMediaCollection>(`${base}/tours/${encodeId(id)}/media`, { items, version }),
+    createMedia: (input: ConcertMediaWrite) => post<TourMediaDTO>(`${base}/media`, input),
+    updateMedia: (id: number, input: ConcertMediaWrite) => patch<TourMediaDTO>(`${base}/media/${encodeId(id)}`, input),
+    deleteMedia: (id: number) => remove(`${base}/media/${encodeId(id)}`),
     replaceTourSources: (id: number, items: TourSourceInput[]) => put<TourSourceDTO[]>(`${base}/tours/${encodeId(id)}/sources`, { items }),
 
     listVenues: (query: ListQuery = {}) => get<ConcertPageDTO<VenueDTO>>(`${base}/venues`, query),
@@ -367,6 +401,7 @@ export const useConcertReadApi = () => {
     getSeries: (id: number) => get<PublicSeriesDTO>('series/' + encodeId(id)),
     listTours: (query: ListQuery) => get<ConcertPageDTO<PublicTourDTO>>('tours', query),
     getTour: (id: number) => get<Pick<TourDTO, 'name'>>('tours/' + encodeId(id)),
+    listMedia: (query: ListQuery) => get<ConcertPageDTO<ConcertMediaDTO>>('media', query),
     listEvents: (query: ListQuery) => get<ConcertPageDTO<PublicEventDTO>>('events', query),
     getSetlist: (id: number) => get<PublicSetlistItemDTO[]>('events/' + encodeId(id) + '/setlist'),
     listVenues: (query: ListQuery) => get<ConcertPageDTO<PublicVenueDTO>>('venues', query),

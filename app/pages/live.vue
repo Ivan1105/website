@@ -4,7 +4,7 @@
       <header class="knowledge-heading">
         <div>
           <h1 id="knowledge-title">演出<span>。</span></h1>
-          <p class="muted">浏览巡演、演出场次、歌单、场地、歌曲和资料来源。</p>
+          <p class="muted">浏览巡演、演出场次、媒体、歌单、场地、歌曲和资料来源。</p>
         </div>
         <div v-if="canMaintain" class="knowledge-heading-actions">
           <v-btn color="primary" prepend-icon="mdi-plus" @click="openCreate">新增{{ currentConfig.singular }}</v-btn>
@@ -37,7 +37,7 @@
           <template #append><v-btn variant="text" size="small" @click="clearEventFilters">查看全部场次</v-btn></template>
         </v-alert>
 
-        <div v-if="section !== 'series'" class="knowledge-toolbar">
+        <div v-if="section !== 'series'" class="knowledge-toolbar" :class="{ 'media-toolbar': section === 'media' }">
           <v-text-field
             v-model.trim="search" label="搜索" prepend-inner-icon="mdi-magnify" hide-details clearable
             :placeholder="currentConfig.searchPlaceholder" @keyup.enter="applyFilters" @click:clear="clearSearch"
@@ -46,6 +46,11 @@
             v-if="filterItems.length" v-model="filter" class="knowledge-filter" :items="filterItems" label="筛选" hide-details clearable
             @update:model-value="applyFilters"
           />
+          <template v-if="section === 'media'">
+            <ConcertMediaRelationPicker v-model="mediaTourId" kind="tour" class="knowledge-filter" label="巡演" hide-details @update:model-value="applyFilters" />
+            <v-select v-model="mediaSource" class="knowledge-filter" :items="mediaSourceItems" label="来源" hide-details clearable @update:model-value="applyFilters" />
+            <v-select v-model="mediaPlatform" class="knowledge-filter" :items="mediaPlatformItems" label="平台" hide-details clearable @update:model-value="applyFilters" />
+          </template>
           <v-btn variant="outlined" color="secondary" prepend-icon="mdi-filter-check-outline" :loading="loading" @click="applyFilters">应用</v-btn>
           <v-btn icon="mdi-refresh" variant="text" :loading="loading" aria-label="刷新列表" @click="loadItems(pagination.page)" />
         </div>
@@ -108,6 +113,7 @@
                 <th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th>
                 <th>{{ currentConfig.primaryColumn }}</th>
                 <th>{{ currentConfig.secondaryColumn }}</th>
+                <template v-if="section === 'media'"><th>场次</th><th>来源</th><th>平台</th></template>
                 <th v-if="section === 'songs'">P主</th>
                 <template v-if="section === 'tours'">
                   <th>主办方</th>
@@ -148,7 +154,7 @@
                       <button v-else-if="isEvent(item)" type="button" class="event-name-link" @click="openSetlist(item)">{{ primaryText(item) }}</button>
                       <strong v-else>{{ primaryText(item) }}</strong>
                       <span v-if="section === 'songs' && 'producer' in item && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
-                      <span>{{ itemSlug(item) }}</span>
+                      <span v-if="!('event_name' in item)">{{ itemSlug(item) }}</span>
                       <span v-if="isTour(item) && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
                     </div>
                     <v-chip
@@ -169,6 +175,12 @@
                 <template v-else-if="section === 'songs' && 'producer' in item">
                   <td>{{ item.singer || '—' }}</td>
                   <td>{{ item.producer || '—' }}</td>
+                </template>
+                <template v-else-if="'event_name' in item">
+                  <td>{{ item.tour_name }}</td>
+                  <td>{{ [item.event_name, item.event_date].filter(Boolean).join(' · ') }}</td>
+                  <td>{{ item.source }}</td>
+                  <td>{{ mediaPlatformLabels[item.platform] }}</td>
                 </template>
                 <td v-else>{{ secondaryText(item) }}</td>
                 <td v-if="section === 'events'">{{ isEvent(item) && item.miku_percent !== null ? `${item.miku_percent}%（${item.miku_solo_count}/${item.setlist_count}）` : '—' }}</td>
@@ -208,8 +220,12 @@
         v-if="section === 'events'" :record="editingRecord as EventDTO | null" :copy-source="copyingRecord"
         @saved="handleEventSaved" @cancel="requestCloseEditor" @dirty-change="dirty = $event" @switch-resource="requestSection"
       />
+      <ConcertMediaEditor
+        v-else-if="section === 'media' && editorOpen" :key="referenceEditorKey" :record="editingRecord as ConcertMediaDTO | null"
+        @saved="handleMediaSaved" @cancel="requestCloseEditor" @dirty-change="dirty = $event"
+      />
       <ConcertReferenceEditor
-        v-else :key="referenceEditorKey" :resource="section" :record="editingRecord as ReferenceRecord | null"
+        v-else-if="section !== 'media'" :key="referenceEditorKey" :resource="section" :record="editingRecord as ReferenceRecord | null"
         @saved="handleReferenceSaved" @cancel="requestCloseEditor" @dirty-change="dirty = $event" @switch-resource="requestSection"
       />
     </v-navigation-drawer>
@@ -227,7 +243,7 @@
       <v-card title="确认删除">
         <v-card-text>
           <p>确定删除 <strong>{{ deletingItem ? primaryText(deletingItem) : '' }}</strong> 吗？</p>
-          <p class="muted">若该记录仍被其他资料引用，后端将拒绝删除。</p>
+          <p v-if="section !== 'media'" class="muted">若该记录仍被其他资料引用，后端将拒绝删除。</p>
           <v-alert v-if="deleteError" type="error" variant="tonal" density="compact" class="mt-4">{{ deleteError }}</v-alert>
         </v-card-text>
         <v-card-actions><v-spacer /><v-btn variant="text" :disabled="deleting" @click="closeDelete">取消</v-btn><v-btn color="error" :loading="deleting" @click="confirmDelete">确认删除</v-btn></v-card-actions>
@@ -249,6 +265,8 @@
 import { useDisplay } from 'vuetify'
 import ConcertEventEditor from '@/components/admin/ConcertEventEditor.vue'
 import ConcertReferenceEditor from '@/components/admin/ConcertReferenceEditor.vue'
+import ConcertMediaEditor from '@/components/admin/ConcertMediaEditor.vue'
+import ConcertMediaRelationPicker from '@/components/ConcertMediaRelationPicker.vue'
 import {
   EVENT_STATUSES, EVENT_TYPES, SOURCE_RELIABILITIES, SOURCE_TYPES, TOUR_STATUSES,
   isApiError, useConcertAdminApi,
@@ -256,7 +274,8 @@ import {
   type SongDTO, type SourceDTO, type TourDTO, type VenueDTO,
 } from '@/api'
 import {
-  useConcertReadApi,
+  mediaPlatformItems, mediaPlatformLabels, mediaSourceItems, useConcertReadApi,
+  type ConcertMediaDTO,
   type PublicSeriesDTO, type SeriesDTO, type PublicEventDTO, type PublicSetlistItemDTO, type PublicSongDTO, type PublicSourceDTO, type PublicTourDTO, type PublicVenueDTO,
 } from '@/api/concert-admin'
 import { useAppStore } from '@/stores/app'
@@ -277,8 +296,8 @@ const seriesCoverPositions: Readonly<Partial<Record<string, string>>> = {
 }
 const { assetUrl } = useAssetUrl()
 const failedSeriesCovers = reactive(new Set<string>())
-type KnowledgeRecord = PublicSeriesDTO | PublicEventDTO | PublicTourDTO | PublicVenueDTO | PublicSongDTO | PublicSourceDTO
-type EditableRecord = EventDTO | ReferenceRecord
+type KnowledgeRecord = PublicSeriesDTO | PublicEventDTO | PublicTourDTO | PublicVenueDTO | PublicSongDTO | PublicSourceDTO | ConcertMediaDTO
+type EditableRecord = EventDTO | ReferenceRecord | ConcertMediaDTO
 type ViewSetlistItem = PublicSetlistItemDTO & { notes?: string | null }
 type ReferenceRecord = SeriesDTO | TourDTO | VenueDTO | SongDTO | SourceDTO
 type VocalistColor = 'miku' | 'rin' | 'len' | 'luka' | 'meiko' | 'kaito' | 'teto' | 'other'
@@ -298,6 +317,7 @@ const sections: SectionConfig[] = [
   { value: 'series', label: '系列', singular: '系列', icon: 'mdi-layers-outline', primaryColumn: '系列', secondaryColumn: '巡演数量 / 简介', searchPlaceholder: '搜索系列名称、原文名称或 slug' },
   { value: 'tours', label: '巡演', singular: '巡演', icon: 'mdi-map-marker-path', primaryColumn: '巡演', secondaryColumn: '日期', searchPlaceholder: '搜索巡演名称、别名、主办方或 slug' },
   { value: 'events', label: '演出场次', singular: '场次', icon: 'mdi-calendar-star-outline', primaryColumn: '场次', secondaryColumn: '日期', searchPlaceholder: '搜索场次名称、城市或 slug' },
+  { value: 'media', label: '媒体', singular: '媒体', icon: 'mdi-play-box-multiple-outline', primaryColumn: '标题', secondaryColumn: '巡演', searchPlaceholder: '搜索媒体标题、巡演或场次' },
   { value: 'venues', label: '场地', singular: '场地', icon: 'mdi-stadium-outline', primaryColumn: '场地', secondaryColumn: '位置 / 时区', searchPlaceholder: '搜索场地、城市或 slug' },
   { value: 'songs', label: '歌曲', singular: '歌曲', icon: 'mdi-music-note-outline', primaryColumn: '歌曲', secondaryColumn: '歌手', searchPlaceholder: '搜索歌名、歌手、P主或 slug' },
   { value: 'sources', label: '资料来源', singular: '来源', icon: 'mdi-link-variant', primaryColumn: '来源', secondaryColumn: '发布方 / URL', searchPlaceholder: '搜索标题、发布方或 URL' },
@@ -328,6 +348,9 @@ const seriesCards = computed(() => items.value.filter(item => 'tour_count' in it
 const pagination = ref<ConcertPaginationDTO>({ page: 0, page_size: PAGE_SIZE, total: 0, has_more: false })
 const search = ref('')
 const filter = ref<string | null>(null)
+const mediaTourId = ref<number | null>(null)
+const mediaSource = ref<ConcertMediaDTO['source'] | null>(null)
+const mediaPlatform = ref<ConcertMediaDTO['platform'] | null>(null)
 const mikuSort = ref<'asc' | 'desc' | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
@@ -496,12 +519,20 @@ async function loadItems(page: number) {
       unassignedTourCount.value = unassigned.pagination.total
       return
     }
-    const result = section.value === 'events' ? await api.listEvents(query)
+    const result = section.value === 'media' ? await concertReadApi.listMedia({
+      ...query, tour_id: mediaTourId.value ?? undefined, source: mediaSource.value ?? undefined, platform: mediaPlatform.value ?? undefined,
+    })
+      : section.value === 'events' ? await api.listEvents(query)
       : section.value === 'tours' ? await api.listTours(query)
         : section.value === 'venues' ? await api.listVenues(query)
           : section.value === 'songs' ? await api.listSongs(query)
             : await api.listSources(query)
     if (version !== listRequestVersion) return
+    const lastPage = Math.max(0, Math.ceil(result.pagination.total / PAGE_SIZE) - 1)
+    if (section.value === 'media' && page > lastPage && !result.items.length) {
+      await loadItems(lastPage)
+      return
+    }
     items.value = result.items
     pagination.value = result.pagination
   } catch (caught) {
@@ -661,6 +692,14 @@ function handleReferenceSaved(record: ReferenceRecord) {
   copyingRecord.value = null
   void loadItems(pagination.value.page)
 }
+function handleMediaSaved() {
+  if (!canMaintain.value) return
+  const created = editingRecord.value === null
+  resetEditor()
+  successMessage.value = '媒体已保存'
+  successOpen.value = true
+  void loadItems(created ? 0 : pagination.value.page)
+}
 function handleEventSaved(record: EventDTO) {
   if (!canMaintain.value) return
   const copied = copyingRecord.value !== null
@@ -685,6 +724,7 @@ async function confirmDelete() {
     else if (section.value === 'tours') await concertAdminApi.deleteTour(item.id)
     else if (section.value === 'venues') await concertAdminApi.deleteVenue(item.id)
     else if (section.value === 'songs') await concertAdminApi.deleteSong(item.id)
+    else if (section.value === 'media') await concertAdminApi.deleteMedia(item.id)
     else await concertAdminApi.deleteSource(item.id)
   } catch (caught) {
     deleteError.value = isApiError(caught) ? caught.message : '删除失败，请稍后重试。'
@@ -700,9 +740,10 @@ async function confirmDelete() {
   await loadItems(items.value.length === 1 && pagination.value.page > 0 ? pagination.value.page - 1 : pagination.value.page)
 }
 
-function isEditableRecord(item: KnowledgeRecord): item is EditableRecord { return 'created_at' in item }
+function isEditableRecord(item: KnowledgeRecord): item is EditableRecord { return 'created_at' in item || 'event_name' in item }
 
 function primaryText(item: KnowledgeRecord): string {
+  if ('event_name' in item) return item.title
   if ('official_name' in item) return item.official_name
   if ('name' in item) return item.name
   if ('producer' in item) return item.title
@@ -811,6 +852,7 @@ function beforeUnload(event: BeforeUnloadEvent) { if (!dirty.value) return; even
 .series-description { margin: 8px 0 0; color: var(--site-muted); font-size: .88rem; white-space: pre-line; overflow-wrap: anywhere; }
 .series-card-actions { display: flex; justify-content: flex-end; gap: 4px; padding: 4px 10px; border-top: 1px solid var(--site-border); }
 .knowledge-toolbar { padding: 18px 20px; display: grid; grid-template-columns: minmax(240px, 1fr) minmax(150px, 240px) auto auto; gap: 12px; align-items: center; }
+.media-toolbar { grid-template-columns: minmax(220px, 1.5fr) minmax(150px, 1fr) repeat(2, minmax(100px, .7fr)) auto auto; }
 .knowledge-alert { margin: 0 20px 18px; }
 .knowledge-state { min-height: 300px; padding: 44px 24px; display: flex; align-items: center; justify-content: center; text-align: left; gap: 18px; }
 .knowledge-state h2 { margin: 0 0 6px; }
@@ -858,4 +900,5 @@ function beforeUnload(event: BeforeUnloadEvent) { if (!dirty.value) return; even
 .knowledge-drawer :deep(.v-navigation-drawer__content) { overflow-y: auto; }
 .knowledge-drawer.v-navigation-drawer { transition: transform 240ms cubic-bezier(.4, 0, .2, 1) !important; }
 @media (max-width: 760px) { .knowledge-page { padding-block: 34px 64px; } .knowledge-heading { align-items: flex-start; flex-direction: column; } .knowledge-heading-actions { width: 100%; flex-direction: column-reverse; } .knowledge-heading-actions .v-btn { width: 100%; } .knowledge-toolbar { grid-template-columns: 1fr auto; } .knowledge-toolbar > :first-child { grid-column: 1 / -1; } .knowledge-pagination { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 900px) { .media-toolbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; } .media-toolbar > :first-child { grid-column: 1 / -1; } }
 </style>
