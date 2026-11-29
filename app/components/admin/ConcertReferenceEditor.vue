@@ -14,6 +14,22 @@
         <v-text-field v-model.trim="form.slug" label="Slug *" :rules="slugRules" />
         <v-combobox v-model="form.aliases" label="别名" multiple chips closable-chips clearable />
         <v-textarea v-model="form.description" label="简介" rows="4" auto-grow />
+        <div>
+          <v-img
+            v-if="form.cover_path" :src="assetUrl(form.cover_path)" :aspect-ratio="9 / 4"
+            cover rounded="lg" alt="当前系列封面" class="mb-3"
+          />
+          <v-file-input
+            v-model="coverFile" :label="form.cover_path ? '替换封面' : '上传封面'"
+            accept="image/jpeg,image/png,image/webp,image/gif" hint="建议使用横图，最大 10 MB"
+            :loading="coverUploading" :disabled="coverUploading || saving" :error-messages="coverError"
+            @update:model-value="uploadCover"
+          />
+          <v-btn
+            v-if="form.cover_path" variant="text" color="error" size="small"
+            :disabled="coverUploading || saving" @click="form.cover_path = null; coverError = null"
+          >移除封面</v-btn>
+        </div>
       </template>
       <template v-else-if="resource === 'tours'">
         <v-text-field v-model.trim="form.name" label="巡演名称 *" :rules="requiredRules" />
@@ -117,7 +133,7 @@
         <v-btn variant="text" :disabled="saving" @click="$emit('cancel')">取消</v-btn>
         <v-btn
           type="submit" color="primary" :loading="saving"
-          :disabled="resource === 'tours' && (relationsLoading || relationsLoadFailed)"
+          :disabled="coverUploading || (resource === 'tours' && (relationsLoading || relationsLoadFailed))"
           prepend-icon="mdi-content-save-outline"
         >{{ (resource === 'tours' && !currentTour) || (resource === 'songs' && !currentSong) ? '保存并继续编辑' : '保存' }}</v-btn>
       </footer>
@@ -146,6 +162,7 @@ import {
 } from '@/utils/concert-admin'
 
 import type { SeriesDTO, SeriesSummaryDTO } from '@/api/concert-admin'
+import { useCommonApi } from '@/api/common'
 
 type ReferenceResource = 'series' | 'tours' | 'venues' | 'songs' | 'sources'
 type ReferenceRecord = SeriesDTO | TourDTO | VenueDTO | SongDTO | SourceDTO
@@ -153,7 +170,7 @@ interface EditableTourSource extends Omit<TourSourceInput, 'source_id'> { key: s
 type SourceOption = SourceDTO & { display_title: string }
 
 interface ReferenceFormState {
-  series_id: number | null; description: string
+  series_id: number | null; description: string; cover_path: string | null
   slug: string; name: string; name_original: string; aliases: string[]; organizer: string
   start_date: string; end_date: string; status: string; confidence: string; notes: string
   city: string; prefecture: string; country_code: string; address: string; timezone: string
@@ -166,6 +183,11 @@ interface ReferenceFormState {
 const props = defineProps<{ resource: ReferenceResource; record: ReferenceRecord | null }>()
 const emit = defineEmits<{ saved: [record: ReferenceRecord]; cancel: []; 'dirty-change': [dirty: boolean]; 'switch-resource': [resource: 'sources'] }>()
 const { concertAdminApi } = useConcertAdminApi()
+const { commonApi } = useCommonApi()
+const { assetUrl } = useAssetUrl()
+const coverFile = ref<File | File[] | null>(null)
+const coverUploading = ref(false)
+const coverError = ref<string | null>(null)
 const saving = ref(false)
 const error = ref<string | null>(null)
 const baseline = ref('')
@@ -224,7 +246,7 @@ watch([form, tourSources], () => {
 
 function emptyForm(): ReferenceFormState {
   return {
-    series_id: null, description: '',
+    series_id: null, description: '', cover_path: null,
     slug: '', name: '', name_original: '', aliases: [], organizer: '', start_date: '', end_date: '',
     status: 'unknown', confidence: 'confirmed', notes: '', city: '', prefecture: '', country_code: '',
     address: '', timezone: 'Asia/Tokyo', latitude: null, longitude: null, official_url: '', title: '',
@@ -235,6 +257,9 @@ function emptyForm(): ReferenceFormState {
 
 async function reset() {
   const version = ++resetVersion
+  coverFile.value = null
+  coverUploading.value = false
+  coverError.value = null
   const next = emptyForm()
   const record = props.record
   currentTour.value = props.resource === 'tours' && record && 'name' in record ? record as TourDTO : null
@@ -272,8 +297,27 @@ async function reset() {
   }
 }
 
+async function uploadCover(selection: File | File[] | null) {
+  const file = Array.isArray(selection) ? selection[0] : selection
+  if (!file || coverUploading.value) return
+  const version = resetVersion
+  coverError.value = null
+  coverUploading.value = true
+  try {
+    const { path } = await commonApi.uploadImage(file, 'live')
+    if (version === resetVersion) form.cover_path = path
+  } catch (caught) {
+    if (version === resetVersion) coverError.value = isApiError(caught) ? caught.message : '封面上传失败，请重试。'
+  } finally {
+    if (version === resetVersion) {
+      coverFile.value = null
+      coverUploading.value = false
+    }
+  }
+}
+
 async function save() {
-  if (saving.value) return
+  if (saving.value || coverUploading.value) return
   error.value = null
   if (props.resource === 'tours' && tourSources.value.some(item => item.source_id === null)) { error.value = '请选择每条关联的资料来源。'; return }
   if (props.resource === 'tours' && hasDuplicatePrimarySources()) { error.value = '同一关联类型最多只能有一个主要来源。'; return }
@@ -283,7 +327,7 @@ async function save() {
     if (props.resource === 'series') {
       const input = {
         slug: form.slug.trim(), name: form.name.trim(), name_original: toNullable(form.name_original),
-        aliases: normalizedAliases(), description: toNullable(form.description),
+        aliases: normalizedAliases(), description: toNullable(form.description), cover_path: form.cover_path,
       }
       saved = props.record ? await concertAdminApi.updateSeries(props.record.id, input) : await concertAdminApi.createSeries(input)
     } else if (props.resource === 'tours') {

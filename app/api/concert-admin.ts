@@ -41,6 +41,7 @@ export interface BaseConcertDTO {
 }
 
 export interface SeriesInput {
+  cover_path?: string | null
   slug: string
   name: string
   name_original?: string | null
@@ -49,6 +50,7 @@ export interface SeriesInput {
 }
 
 export interface SeriesDTO extends BaseConcertDTO {
+  cover_path: string | null
   slug: string
   name: string
   name_original: string | null

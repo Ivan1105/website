@@ -28,11 +28,11 @@
           v-if="section === 'tours' && selectedSeriesId" class="tour-context" color="secondary"
           icon="mdi-layers-outline" variant="tonal" density="compact"
         >
-          正在查看「{{ selectedSeriesName ?? ('系列 #' + selectedSeriesId) }}」的巡演
+          正在查看「{{ selectedSeriesLabel }}」的巡演
           <template #append><v-btn variant="text" size="small" @click="clearSeriesFilter">查看全部巡演</v-btn></template>
         </v-alert>
 
-        <div class="knowledge-toolbar">
+        <div v-if="section !== 'series'" class="knowledge-toolbar">
           <v-text-field
             v-model.trim="search" label="搜索" prepend-inner-icon="mdi-magnify" hide-details clearable
             :placeholder="currentConfig.searchPlaceholder" @keyup.enter="applyFilters" @click:clear="clearSearch"
@@ -55,14 +55,48 @@
           <v-progress-circular indeterminate color="primary" size="34" width="3" />
           <div><h2>正在加载{{ currentConfig.label }}</h2><p class="muted">请稍候。</p></div>
         </div>
-        <div v-else-if="!items.length && !error" class="knowledge-state">
+        <div v-else-if="section === 'series' && (!error || seriesCards.length)" class="series-grid" :aria-busy="loading">
+          <v-card v-for="item in seriesCards" :key="item.id" tag="article" variant="outlined" class="series-card">
+            <a :href="seriesToursHref(item.id)" class="series-card-link" @click.exact.prevent="openSeriesTours(item.id)">
+              <div class="series-cover" :style="{ backgroundPosition: seriesCoverPositions[item.slug] }" aria-hidden="true">
+                <img
+                  v-if="item.cover_path && !failedSeriesCovers.has(item.cover_path)"
+                  :src="assetUrl(item.cover_path)" alt="" loading="lazy" decoding="async"
+                  @error="failedSeriesCovers.add(item.cover_path)"
+                >
+              </div>
+              <div class="series-card-copy">
+                <h2>{{ item.name }}</h2>
+                <p class="series-count">{{ item.tour_count }} 条巡演</p>
+                <p v-if="item.description" class="series-description">{{ item.description }}</p>
+                <v-icon icon="mdi-arrow-right" size="20" class="series-arrow" aria-hidden="true" />
+              </div>
+            </a>
+            <div v-if="canMaintain" class="series-card-actions">
+              <v-btn icon="mdi-pencil-outline" variant="text" size="small" :aria-label="'编辑' + item.name" @click="openEdit(item)" />
+              <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" :aria-label="'删除' + item.name" @click="openDelete(item)" />
+            </div>
+          </v-card>
+          <v-card v-if="unassignedTourCount !== null && pagination.page + 1 === totalPages" tag="article" variant="outlined" class="series-card series-card-other">
+            <a :href="seriesToursHref('unassigned')" class="series-card-link" @click.exact.prevent="openSeriesTours('unassigned')">
+              <div class="series-cover" aria-hidden="true" />
+              <div class="series-card-copy">
+                <h2>其他演出</h2>
+                <p class="series-count">{{ unassignedTourCount }} 条巡演</p>
+                <v-icon icon="mdi-arrow-right" size="20" class="series-arrow" aria-hidden="true" />
+              </div>
+            </a>
+          </v-card>
+        </div>
+
+        <div v-else-if="section !== 'series' && !items.length && !error" class="knowledge-state">
           <span class="knowledge-state-icon"><v-icon :icon="currentConfig.icon" size="30" /></span>
           <div><h2>暂无{{ currentConfig.label }}</h2><p v-if="canMaintain" class="muted">可以从右上角新增资料。</p></div>
         </div>
 
-        <div v-else class="knowledge-table-wrap" :aria-busy="loading">
+        <div v-else-if="section !== 'series'" class="knowledge-table-wrap" :aria-busy="loading">
           <v-table class="knowledge-table" hover>
-            <thead><tr><th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th><th>{{ currentConfig.primaryColumn }}</th><th>{{ currentConfig.secondaryColumn }}</th><th v-if="section === 'events'">含葱量</th><th v-if="section !== 'series'">状态</th><th v-if="canMaintain" class="actions-column">操作</th></tr></thead>
+            <thead><tr><th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th><th>{{ currentConfig.primaryColumn }}</th><th>{{ currentConfig.secondaryColumn }}</th><th v-if="section === 'events'">含葱量</th><th>状态</th><th v-if="canMaintain" class="actions-column">操作</th></tr></thead>
             <tbody>
               <tr v-for="item in items" :key="`${section}-${item.id}`">
                 <td v-if="section === 'songs'" class="vocalist-column">
@@ -81,10 +115,6 @@
                     >
                       {{ primaryText(item) }}
                     </a>
-                    <a
-                      v-else-if="'tour_count' in item" :href="seriesToursHref(item)" class="tour-name-link"
-                      @click.prevent="openSeriesTours(item)"
-                    >{{ primaryText(item) }}</a>
                     <button v-else-if="isEvent(item)" type="button" class="event-name-link" @click="openSetlist(item)">{{ primaryText(item) }}</button>
                     <strong v-else>{{ primaryText(item) }}</strong>
                     <span>{{ itemSlug(item) }}</span>
@@ -93,7 +123,7 @@
                 </td>
                 <td>{{ secondaryText(item) }}</td>
                 <td v-if="section === 'events'">{{ isEvent(item) && item.miku_percent !== null ? `${item.miku_percent}%（${item.miku_solo_count}/${item.setlist_count}）` : '—' }}</td>
-                <td v-if="section !== 'series'"><v-chip size="small" variant="tonal" :color="statusColor(item)">{{ statusText(item) }}</v-chip></td>
+                <td><v-chip size="small" variant="tonal" :color="statusColor(item)">{{ statusText(item) }}</v-chip></td>
                 <td v-if="canMaintain" class="actions-column">
                   <v-btn
                     v-if="section === 'events'" icon="mdi-content-copy" variant="text" size="small"
@@ -179,6 +209,18 @@ import {
   songStatusLabels, sourceReliabilityLabels, sourceTypeLabels, tourStatusLabels,
 } from '@/utils/concert-admin'
 
+type SeriesFilter = number | 'unassigned'
+const seriesCoverPositions: Readonly<Partial<Record<string, string>>> = {
+  'magical-mirai': 'left top',
+  'miku-expo': 'right top',
+  'miku-with-you': 'left center',
+  'snow-miku-live': 'right center',
+  'miku-kodo-special-live': 'left bottom',
+  'miku-japan-tour': 'right bottom',
+  mikupa: 'right bottom',
+}
+const { assetUrl } = useAssetUrl()
+const failedSeriesCovers = reactive(new Set<string>())
 type KnowledgeRecord = PublicSeriesDTO | PublicEventDTO | PublicTourDTO | PublicVenueDTO | PublicSongDTO | PublicSourceDTO
 type EditableRecord = EventDTO | ReferenceRecord
 type ViewSetlistItem = PublicSetlistItemDTO & { notes?: string | null }
@@ -217,9 +259,13 @@ const browseApi = computed(() => canMaintain.value ? concertAdminApi : concertRe
 const section = ref<ConcertResource>(parseSection(route.query.section))
 const selectedTourId = ref<number | null>(section.value === 'events' ? parseConcertId(route.query.tour_id) : null)
 const selectedTourName = ref<string | null>(null)
-const selectedSeriesId = ref<number | null>(section.value === 'tours' ? parseConcertId(route.query.series_id) : null)
+const selectedSeriesId = ref<SeriesFilter | null>(section.value === 'tours' ? parseSeriesFilter(route.query.series_id) : null)
 const selectedSeriesName = ref<string | null>(null)
+const unassignedTourCount = ref<number | null>(null)
+const selectedSeriesLabel = computed(() => selectedSeriesId.value === 'unassigned'
+  ? '其他演出' : selectedSeriesName.value ?? ('系列 #' + selectedSeriesId.value))
 const items = ref<KnowledgeRecord[]>([])
+const seriesCards = computed(() => items.value.filter(item => 'tour_count' in item))
 const pagination = ref<ConcertPaginationDTO>({ page: 0, page_size: PAGE_SIZE, total: 0, has_more: false })
 const search = ref('')
 const filter = ref<string | null>(null)
@@ -290,8 +336,8 @@ onBeforeUnmount(() => {
 })
 
 const listStates = new Map<string, { search: string; filter: string | null; page: number }>()
-const sectionParents = new Map<ConcertResource, number | null>()
-const listStateKey = (resource: ConcertResource, parentId: number | null) => `${resource}:${parentId ?? ''}`
+const sectionParents = new Map<ConcertResource, SeriesFilter | null>()
+const listStateKey = (resource: ConcertResource, parentId: SeriesFilter | null) => `${resource}:${parentId ?? ''}`
 let listRequestVersion = 0
 let setlistRequestVersion = 0
 let tourRequestVersion = 0
@@ -317,7 +363,7 @@ watch(canMaintain, (allowed) => {
 watch(() => [route.query.section, route.query.tour_id, route.query.series_id] as const, ([sectionQuery, tourIdQuery, seriesIdQuery]) => {
   const nextSection = parseSection(sectionQuery)
   const nextTourId = nextSection === 'events' ? parseConcertId(tourIdQuery) : null
-  const nextSeriesId = nextSection === 'tours' ? parseConcertId(seriesIdQuery) : null
+  const nextSeriesId = nextSection === 'tours' ? parseSeriesFilter(seriesIdQuery) : null
   if (nextSection === section.value && nextTourId === selectedTourId.value && nextSeriesId === selectedSeriesId.value) return
   const currentParentId = selectedTourId.value ?? selectedSeriesId.value
   listStates.set(listStateKey(section.value, currentParentId), {
@@ -330,6 +376,7 @@ watch(() => [route.query.section, route.query.tour_id, route.query.series_id] as
   selectedTourName.value = null
   selectedSeriesId.value = nextSeriesId
   selectedSeriesName.value = null
+  unassignedTourCount.value = null
   search.value = saved?.search ?? ''
   filter.value = saved?.filter ?? null
   pagination.value = { page: saved?.page ?? 0, page_size: PAGE_SIZE, total: 0, has_more: false }
@@ -367,8 +414,18 @@ async function loadItems(page: number) {
       else query.status = filter.value
     }
     const api = browseApi.value
-    const result = section.value === 'series' ? await api.listSeries(query)
-      : section.value === 'events' ? await api.listEvents(query)
+    if (section.value === 'series') {
+      const [series, unassigned] = await Promise.all([
+        api.listSeries({ page, page_size: PAGE_SIZE }),
+        api.listTours({ series_id: 'unassigned', page_size: 1 }),
+      ])
+      if (version !== listRequestVersion) return
+      items.value = series.items
+      pagination.value = series.pagination
+      unassignedTourCount.value = unassigned.pagination.total
+      return
+    }
+    const result = section.value === 'events' ? await api.listEvents(query)
       : section.value === 'tours' ? await api.listTours(query)
         : section.value === 'venues' ? await api.listVenues(query)
           : section.value === 'songs' ? await api.listSongs(query)
@@ -433,12 +490,12 @@ function requestSection(value: string) {
   })
 }
 
-function seriesToursHref(series: PublicSeriesDTO): string { return '/live?section=tours&series_id=' + series.id }
+function seriesToursHref(id: SeriesFilter): string { return '/live?section=tours&series_id=' + id }
 
-function openSeriesTours(series: PublicSeriesDTO) {
+function openSeriesTours(id: SeriesFilter) {
   runGuarded(() => {
     resetEditor()
-    void router.push({ query: { ...route.query, section: 'tours', series_id: series.id, tour_id: undefined } })
+    void router.push({ query: { ...route.query, section: 'tours', series_id: id, tour_id: undefined } })
   })
 }
 
@@ -452,7 +509,7 @@ function clearSeriesFilter() {
 async function loadSelectedSeries() {
   const version = ++seriesRequestVersion
   const id = selectedSeriesId.value
-  if (!id) return
+  if (typeof id !== 'number') return
   try {
     const series = await browseApi.value.getSeries(id)
     if (version === seriesRequestVersion) selectedSeriesName.value = series.name
@@ -559,7 +616,6 @@ function isTour(item: KnowledgeRecord): item is PublicTourDTO { return section.v
 function isEvent(item: KnowledgeRecord): item is PublicEventDTO { return section.value === 'events' && 'official_name' in item }
 function itemSlug(item: KnowledgeRecord): string { return 'slug' in item ? item.slug : `ID ${item.id}` }
 function secondaryText(item: KnowledgeRecord): string {
-  if ('tour_count' in item) return ['共 ' + item.tour_count + ' 条巡演', item.description].filter(Boolean).join(' · ')
   if ('official_name' in item) return [formatDate(item.local_date), item.city].filter(Boolean).join(' · ')
   if ('organizer' in item) return [[item.start_date, item.end_date].filter(Boolean).join(' — ') || '日期未设置', item.organizer, `共 ${item.event_count ?? 0} 场`].filter(Boolean).join(' · ')
   if ('timezone' in item) return `${item.city}${item.prefecture ? ` · ${item.prefecture}` : ''} · ${item.timezone}`
@@ -592,8 +648,13 @@ function statusColor(item: KnowledgeRecord): string | undefined {
 }
 function parseSection(value: unknown): ConcertResource {
   const candidate = Array.isArray(value) ? value[0] : value
-  return sections.some(item => item.value === candidate) ? candidate as ConcertResource : 'tours'
+  return sections.some(item => item.value === candidate) ? candidate as ConcertResource : 'series'
 }
+function parseSeriesFilter(value: unknown): SeriesFilter | null {
+  const candidate = Array.isArray(value) ? value[0] : value
+  return candidate === 'unassigned' ? candidate : parseConcertId(candidate)
+}
+
 function parseConcertId(value: unknown): number | null {
   const candidate = Array.isArray(value) ? value[0] : value
   const parsed = typeof candidate === 'string' && /^\d+$/.test(candidate) ? Number(candidate) : NaN
@@ -612,6 +673,48 @@ function beforeUnload(event: BeforeUnloadEvent) { if (!dirty.value) return; even
 .knowledge-card { overflow: hidden; border: 1px solid var(--site-border); }
 .knowledge-tabs { border-bottom: 1px solid var(--site-border); }
 .tour-context { margin: 16px 20px 0; }
+.series-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(12px, 2vw, 20px);
+  padding: clamp(14px, 2.5vw, 28px);
+  background: color-mix(in srgb, var(--site-soft) 40%, rgb(var(--v-theme-surface)));
+}
+@media (min-width: 560px) {
+  .series-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 900px) {
+  .series-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.series-card {
+  display: flex;
+  flex-direction: column;
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid var(--site-border);
+  border-radius: 16px;
+  transition: border-color var(--site-transition), box-shadow var(--site-transition);
+}
+.series-card:hover, .series-card:focus-within {
+  border-color: #39c5bb;
+  box-shadow: 0 6px 18px rgb(24 59 56 / 9%);
+}
+.series-card-link { display: block; flex: 1; color: inherit; text-decoration: none; }
+.series-card-link:focus-visible { outline: 2px solid var(--site-accent); outline-offset: -3px; border-radius: 14px; }
+.series-cover {
+  aspect-ratio: 9 / 4;
+  background-color: #173b3a;
+  background-image: url('/concerts/series-covers.jpg');
+  background-position: left top;
+  background-size: 200% 300%;
+}
+.series-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.series-card-other .series-cover { background-position: right bottom; filter: saturate(.25) brightness(.7); }
+.series-card-copy { position: relative; padding: 17px 45px 17px 17px; }
+.series-count { margin: 6px 0 0; color: var(--site-muted); font-size: .84rem; font-variant-numeric: tabular-nums; }
+.series-arrow { position: absolute; inset-inline-end: 16px; top: 18px; color: var(--site-accent); }
+.series-card h2 { margin: 0; font-size: 1.15rem; line-height: 1.35; overflow-wrap: anywhere; }
+.series-description { margin: 8px 0 0; color: var(--site-muted); font-size: .88rem; white-space: pre-line; overflow-wrap: anywhere; }
+.series-card-actions { display: flex; justify-content: flex-end; gap: 4px; padding: 4px 10px; border-top: 1px solid var(--site-border); }
 .knowledge-toolbar { padding: 18px 20px; display: grid; grid-template-columns: minmax(240px, 1fr) minmax(150px, 240px) auto auto; gap: 12px; align-items: center; }
 .knowledge-alert { margin: 0 20px 18px; }
 .knowledge-state { min-height: 300px; padding: 44px 24px; display: flex; align-items: center; justify-content: center; text-align: left; gap: 18px; }
