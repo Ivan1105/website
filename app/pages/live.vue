@@ -29,7 +29,7 @@
           icon="mdi-layers-outline" variant="tonal" density="compact"
         >
           正在查看「{{ selectedSeriesLabel }}」的巡演
-          <template #append><v-btn variant="text" size="small" @click="clearSeriesFilter">查看全部巡演</v-btn></template>
+          <template #append><v-btn icon="mdi-close" variant="text" size="small" aria-label="清除系列筛选" @click="clearSeriesFilter" /></template>
         </v-alert>
 
         <v-alert v-if="selectedSongId" class="tour-context" color="secondary" icon="mdi-music-note" variant="tonal" density="compact">
@@ -103,7 +103,27 @@
 
         <div v-else-if="section !== 'series'" class="knowledge-table-wrap" :aria-busy="loading">
           <v-table class="knowledge-table" hover>
-            <thead><tr><th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th><th>{{ currentConfig.primaryColumn }}</th><th>{{ currentConfig.secondaryColumn }}</th><th v-if="section === 'events'">含葱量</th><th v-if="section !== 'songs'">状态</th><th v-if="canMaintain || section === 'songs'" class="actions-column">操作</th></tr></thead>
+            <thead>
+              <tr>
+                <th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th>
+                <th>{{ currentConfig.primaryColumn }}</th>
+                <th>{{ currentConfig.secondaryColumn }}</th>
+                <template v-if="section === 'tours'">
+                  <th>主办方</th>
+                  <th>场次</th>
+                </template>
+                <th v-if="section === 'events'" :aria-sort="mikuSort === 'desc' ? 'descending' : mikuSort === 'asc' ? 'ascending' : 'none'">
+                  <v-btn
+                    variant="text" density="compact" size="small" class="px-2"
+                    :append-icon="mikuSort === 'desc' ? 'mdi-arrow-down' : mikuSort === 'asc' ? 'mdi-arrow-up' : 'mdi-swap-vertical'"
+                    :aria-label="mikuSort === 'desc' ? '按含葱量升序' : mikuSort === 'asc' ? '恢复默认排序' : '按含葱量降序'"
+                    @click="toggleMikuSort"
+                  >含葱量</v-btn>
+                </th>
+                <th v-if="section !== 'songs'">状态</th>
+                <th v-if="canMaintain || section === 'songs'" class="actions-column">操作</th>
+              </tr>
+            </thead>
             <tbody>
               <tr v-for="item in items" :key="`${section}-${item.id}`">
                 <td v-if="section === 'songs'" class="vocalist-column">
@@ -126,10 +146,15 @@
                     <strong v-else>{{ primaryText(item) }}</strong>
                     <span v-if="section === 'songs' && 'producer' in item && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
                     <span>{{ itemSlug(item) }}</span>
-                    <span v-if="isTour(item) && item.series">所属系列 · {{ item.series.name }}</span>
+                    <span v-if="isTour(item) && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
                   </div>
                 </td>
-                <td>{{ secondaryText(item) }}</td>
+                <template v-if="isTour(item)">
+                  <td>{{ [item.start_date, item.end_date].filter(Boolean).join(' — ') || '日期未设置' }}</td>
+                  <td>{{ item.organizer || '—' }}</td>
+                  <td>{{ item.event_count ?? 0 }} 场</td>
+                </template>
+                <td v-else>{{ secondaryText(item) }}</td>
                 <td v-if="section === 'events'">{{ isEvent(item) && item.miku_percent !== null ? `${item.miku_percent}%（${item.miku_solo_count}/${item.setlist_count}）` : '—' }}</td>
                 <td v-if="section !== 'songs'"><v-chip size="small" variant="tonal" :color="statusColor(item)">{{ statusText(item) }}</v-chip></td>
                 <td v-if="canMaintain || section === 'songs'" class="actions-column">
@@ -255,7 +280,7 @@ const vocalistColorMap: Readonly<Record<string, VocalistColor>> = {
 }
 const sections: SectionConfig[] = [
   { value: 'series', label: '系列', singular: '系列', icon: 'mdi-layers-outline', primaryColumn: '系列', secondaryColumn: '巡演数量 / 简介', searchPlaceholder: '搜索系列名称、原文名称或 slug' },
-  { value: 'tours', label: '巡演', singular: '巡演', icon: 'mdi-map-marker-path', primaryColumn: '巡演', secondaryColumn: '日期 / 主办方 / 场次', searchPlaceholder: '搜索巡演名称、主办方或 slug' },
+  { value: 'tours', label: '巡演', singular: '巡演', icon: 'mdi-map-marker-path', primaryColumn: '巡演', secondaryColumn: '日期', searchPlaceholder: '搜索巡演名称、别名、主办方或 slug' },
   { value: 'events', label: '演出场次', singular: '场次', icon: 'mdi-calendar-star-outline', primaryColumn: '场次', secondaryColumn: '日期 / 城市', searchPlaceholder: '搜索场次名称、城市或 slug' },
   { value: 'venues', label: '场地', singular: '场地', icon: 'mdi-stadium-outline', primaryColumn: '场地', secondaryColumn: '位置 / 时区', searchPlaceholder: '搜索场地、城市或 slug' },
   { value: 'songs', label: '歌曲', singular: '歌曲', icon: 'mdi-music-note-outline', primaryColumn: '歌曲', secondaryColumn: '创作者', searchPlaceholder: '搜索歌名、创作者或 slug' },
@@ -287,6 +312,7 @@ const seriesCards = computed(() => items.value.filter(item => 'tour_count' in it
 const pagination = ref<ConcertPaginationDTO>({ page: 0, page_size: PAGE_SIZE, total: 0, has_more: false })
 const search = ref('')
 const filter = ref<string | null>(null)
+const mikuSort = ref<'asc' | 'desc' | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const editorOpen = ref(false)
@@ -352,7 +378,7 @@ onBeforeUnmount(() => {
   }
 })
 
-const listStates = new Map<string, { search: string; filter: string | null; page: number }>()
+const listStates = new Map<string, { search: string; filter: string | null; page: number; mikuSort: typeof mikuSort.value }>()
 const sectionParents = new Map<ConcertResource, SeriesFilter | null>()
 const listStateKey = (resource: ConcertResource, parentId: SeriesFilter | null, songId: number | null) =>
   [resource, parentId, songId].join(':')
@@ -388,7 +414,7 @@ watch(() => [route.query.section, route.query.tour_id, route.query.series_id, ro
   if (nextSection === section.value && nextTourId === selectedTourId.value && nextSeriesId === selectedSeriesId.value && nextSongId === selectedSongId.value) return
   const currentParentId = selectedTourId.value ?? selectedSeriesId.value
   listStates.set(listStateKey(section.value, currentParentId, selectedSongId.value), {
-    search: search.value, filter: filter.value, page: pagination.value.page,
+    search: search.value, filter: filter.value, page: pagination.value.page, mikuSort: mikuSort.value,
   })
   sectionParents.set(section.value, currentParentId)
   if (section.value === 'events') lastEventSongId = selectedSongId.value
@@ -403,6 +429,7 @@ watch(() => [route.query.section, route.query.tour_id, route.query.series_id, ro
   unassignedTourCount.value = null
   search.value = saved?.search ?? ''
   filter.value = saved?.filter ?? null
+  mikuSort.value = saved?.mikuSort ?? null
   pagination.value = { page: saved?.page ?? 0, page_size: PAGE_SIZE, total: 0, has_more: false }
   items.value = []
   void loadSelectedTour()
@@ -435,6 +462,7 @@ async function loadItems(page: number) {
     const query: Record<string, string | number | undefined> = { page, page_size: PAGE_SIZE, q: search.value || undefined }
     if (section.value === 'events' && selectedTourId.value) query.tour_id = selectedTourId.value
     if (section.value === 'events' && selectedSongId.value) query.song_id = selectedSongId.value
+    if (section.value === 'events' && mikuSort.value) query.miku_sort = mikuSort.value
     if (section.value === 'tours' && selectedSeriesId.value) query.series_id = selectedSeriesId.value
     if (filter.value) {
       if (section.value === 'sources') query.source_type = filter.value
@@ -468,6 +496,10 @@ async function loadItems(page: number) {
 }
 
 function applyFilters() { void loadItems(0) }
+function toggleMikuSort() {
+  mikuSort.value = mikuSort.value === null ? 'desc' : mikuSort.value === 'desc' ? 'asc' : null
+  void loadItems(0)
+}
 function clearSearch() { search.value = ''; void loadItems(0) }
 function openCreate() { if (!canMaintain.value) return; referenceEditorVersion.value += 1; editingRecord.value = null; copyingRecord.value = null; dirty.value = false; editorOpen.value = true }
 function openEdit(item: KnowledgeRecord) { if (!canMaintain.value || !isEditableRecord(item)) return; editingRecord.value = item; copyingRecord.value = null; dirty.value = false; editorOpen.value = true }
@@ -666,7 +698,6 @@ function isEvent(item: KnowledgeRecord): item is PublicEventDTO { return section
 function itemSlug(item: KnowledgeRecord): string { return 'slug' in item ? item.slug : `ID ${item.id}` }
 function secondaryText(item: KnowledgeRecord): string {
   if ('official_name' in item) return [formatDate(item.local_date), item.city].filter(Boolean).join(' · ')
-  if ('organizer' in item) return [[item.start_date, item.end_date].filter(Boolean).join(' — ') || '日期未设置', item.organizer, `共 ${item.event_count ?? 0} 场`].filter(Boolean).join(' · ')
   if ('timezone' in item) return `${item.city}${item.prefecture ? ` · ${item.prefecture}` : ''} · ${item.timezone}`
   if ('producer' in item) return [item.singer, item.producer].filter(Boolean).join(' / ') || '歌手与 P主未设置'
   if ('url' in item) return [item.publisher, item.url].filter(Boolean).join(' · ')
@@ -721,6 +752,8 @@ function beforeUnload(event: BeforeUnloadEvent) { if (!dirty.value) return; even
 .knowledge-card { overflow: hidden; border: 1px solid var(--site-border); }
 .knowledge-tabs { border-bottom: 1px solid var(--site-border); }
 .tour-context { margin: 16px 20px 0; }
+.tour-context :deep(.v-alert__prepend),
+.tour-context :deep(.v-alert__append) { align-self: center; }
 .series-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

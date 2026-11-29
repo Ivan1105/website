@@ -265,7 +265,7 @@ export interface ListQuery {
 }
 
 export type PublicSeriesDTO = Omit<SeriesDTO, 'created_at' | 'updated_at'>
-export type PublicTourDTO = Pick<TourDTO, 'id' | 'slug' | 'name' | 'organizer' | 'start_date' | 'end_date' | 'status' | 'confidence' | 'event_count' | 'series'>
+export type PublicTourDTO = Pick<TourDTO, 'id' | 'slug' | 'name' | 'aliases' | 'organizer' | 'start_date' | 'end_date' | 'status' | 'confidence' | 'event_count' | 'series'>
 export type PublicVenueDTO = Pick<VenueDTO, 'id' | 'slug' | 'name' | 'city' | 'prefecture' | 'timezone'>
 export type PublicSongDTO = Pick<SongDTO, 'id' | 'slug' | 'title' | 'aliases' | 'singer' | 'producer' | 'status'>
 export type PublicSourceDTO = Pick<SourceDTO, 'id' | 'url' | 'title' | 'publisher' | 'source_type' | 'reliability'>
