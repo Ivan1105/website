@@ -108,10 +108,12 @@
                 <th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th>
                 <th>{{ currentConfig.primaryColumn }}</th>
                 <th>{{ currentConfig.secondaryColumn }}</th>
+                <th v-if="section === 'songs'">P主</th>
                 <template v-if="section === 'tours'">
                   <th>主办方</th>
                   <th>场次</th>
                 </template>
+                <th v-if="section === 'events'">城市</th>
                 <th v-if="section === 'events'" :aria-sort="mikuSort === 'desc' ? 'descending' : mikuSort === 'asc' ? 'ascending' : 'none'">
                   <v-btn
                     variant="text" density="compact" size="small" class="px-2"
@@ -120,7 +122,7 @@
                     @click="toggleMikuSort"
                   >含葱量</v-btn>
                 </th>
-                <th v-if="section !== 'songs'">状态</th>
+                <th v-if="section === 'sources'">状态</th>
                 <th v-if="canMaintain || section === 'songs'" class="actions-column">操作</th>
               </tr>
             </thead>
@@ -136,17 +138,23 @@
                 </td>
                 <td>
                   <div class="primary-cell">
-                    <a
-                      v-if="isTour(item)" :href="tourEventsHref(item)" class="tour-name-link"
-                      @click.prevent="openTourEvents(item)"
-                    >
-                      {{ primaryText(item) }}
-                    </a>
-                    <button v-else-if="isEvent(item)" type="button" class="event-name-link" @click="openSetlist(item)">{{ primaryText(item) }}</button>
-                    <strong v-else>{{ primaryText(item) }}</strong>
-                    <span v-if="section === 'songs' && 'producer' in item && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
-                    <span>{{ itemSlug(item) }}</span>
-                    <span v-if="isTour(item) && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
+                    <div class="primary-cell-text">
+                      <a
+                        v-if="isTour(item)" :href="tourEventsHref(item)" class="tour-name-link"
+                        @click.prevent="openTourEvents(item)"
+                      >
+                        {{ primaryText(item) }}
+                      </a>
+                      <button v-else-if="isEvent(item)" type="button" class="event-name-link" @click="openSetlist(item)">{{ primaryText(item) }}</button>
+                      <strong v-else>{{ primaryText(item) }}</strong>
+                      <span v-if="section === 'songs' && 'producer' in item && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
+                      <span>{{ itemSlug(item) }}</span>
+                      <span v-if="isTour(item) && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
+                    </div>
+                    <v-chip
+                      v-if="isTour(item) || isEvent(item)" class="primary-cell-status"
+                      size="small" variant="tonal" :color="statusColor(item)"
+                    >{{ statusText(item) }}</v-chip>
                   </div>
                 </td>
                 <template v-if="isTour(item)">
@@ -154,9 +162,17 @@
                   <td>{{ item.organizer || '—' }}</td>
                   <td>{{ item.event_count ?? 0 }} 场</td>
                 </template>
+                <template v-else-if="isEvent(item)">
+                  <td>{{ formatDate(item.local_date) }}</td>
+                  <td>{{ item.city || '—' }}</td>
+                </template>
+                <template v-else-if="section === 'songs' && 'producer' in item">
+                  <td>{{ item.singer || '—' }}</td>
+                  <td>{{ item.producer || '—' }}</td>
+                </template>
                 <td v-else>{{ secondaryText(item) }}</td>
                 <td v-if="section === 'events'">{{ isEvent(item) && item.miku_percent !== null ? `${item.miku_percent}%（${item.miku_solo_count}/${item.setlist_count}）` : '—' }}</td>
-                <td v-if="section !== 'songs'"><v-chip size="small" variant="tonal" :color="statusColor(item)">{{ statusText(item) }}</v-chip></td>
+                <td v-if="section === 'sources' && 'source_type' in item"><v-chip size="small" variant="tonal" :color="statusColor(item)">{{ statusText(item) }}</v-chip></td>
                 <td v-if="canMaintain || section === 'songs'" class="actions-column">
                   <v-btn
                     v-if="section === 'songs' && 'producer' in item" icon variant="text" size="small"
@@ -281,9 +297,9 @@ const vocalistColorMap: Readonly<Record<string, VocalistColor>> = {
 const sections: SectionConfig[] = [
   { value: 'series', label: '系列', singular: '系列', icon: 'mdi-layers-outline', primaryColumn: '系列', secondaryColumn: '巡演数量 / 简介', searchPlaceholder: '搜索系列名称、原文名称或 slug' },
   { value: 'tours', label: '巡演', singular: '巡演', icon: 'mdi-map-marker-path', primaryColumn: '巡演', secondaryColumn: '日期', searchPlaceholder: '搜索巡演名称、别名、主办方或 slug' },
-  { value: 'events', label: '演出场次', singular: '场次', icon: 'mdi-calendar-star-outline', primaryColumn: '场次', secondaryColumn: '日期 / 城市', searchPlaceholder: '搜索场次名称、城市或 slug' },
+  { value: 'events', label: '演出场次', singular: '场次', icon: 'mdi-calendar-star-outline', primaryColumn: '场次', secondaryColumn: '日期', searchPlaceholder: '搜索场次名称、城市或 slug' },
   { value: 'venues', label: '场地', singular: '场地', icon: 'mdi-stadium-outline', primaryColumn: '场地', secondaryColumn: '位置 / 时区', searchPlaceholder: '搜索场地、城市或 slug' },
-  { value: 'songs', label: '歌曲', singular: '歌曲', icon: 'mdi-music-note-outline', primaryColumn: '歌曲', secondaryColumn: '创作者', searchPlaceholder: '搜索歌名、创作者或 slug' },
+  { value: 'songs', label: '歌曲', singular: '歌曲', icon: 'mdi-music-note-outline', primaryColumn: '歌曲', secondaryColumn: '歌手', searchPlaceholder: '搜索歌名、歌手、P主或 slug' },
   { value: 'sources', label: '资料来源', singular: '来源', icon: 'mdi-link-variant', primaryColumn: '来源', secondaryColumn: '发布方 / URL', searchPlaceholder: '搜索标题、发布方或 URL' },
 ]
 
@@ -699,7 +715,6 @@ function itemSlug(item: KnowledgeRecord): string { return 'slug' in item ? item.
 function secondaryText(item: KnowledgeRecord): string {
   if ('official_name' in item) return [formatDate(item.local_date), item.city].filter(Boolean).join(' · ')
   if ('timezone' in item) return `${item.city}${item.prefecture ? ` · ${item.prefecture}` : ''} · ${item.timezone}`
-  if ('producer' in item) return [item.singer, item.producer].filter(Boolean).join(' / ') || '歌手与 P主未设置'
   if ('url' in item) return [item.publisher, item.url].filter(Boolean).join(' · ')
   return '—'
 }
@@ -713,16 +728,15 @@ function vocalistColors(item: KnowledgeRecord): VocalistColor[] {
 function vocalistColorLabel(item: KnowledgeRecord): string {
   return 'producer' in item && item.singer?.trim() ? `歌手颜色：${item.singer}` : '歌手颜色：其他或未设置'
 }
-function statusText(item: KnowledgeRecord): string {
+function statusText(item: PublicEventDTO | PublicTourDTO | PublicSourceDTO): string {
   if ('event_type' in item) return `${eventTypeLabels[item.event_type]} · ${eventStatusLabels[item.status]}`
   if ('organizer' in item) return tourStatusLabels[item.status]
-  if ('source_type' in item) return `${sourceTypeLabels[item.source_type]} · ${sourceReliabilityLabels[item.reliability]}`
-  return '有效'
+  return `${sourceTypeLabels[item.source_type]} · ${sourceReliabilityLabels[item.reliability]}`
 }
 function statusColor(item: KnowledgeRecord): string | undefined {
   if ('confidence' in item && item.confidence === 'conflicting') return 'error'
   if ('status' in item && item.status === 'cancelled') return 'error'
-  if ('status' in item && (item.status === 'completed' || item.status === 'active')) return 'success'
+  if ('status' in item && item.status === 'completed') return 'success'
   return undefined
 }
 function parseSection(value: unknown): ConcertResource {
@@ -804,11 +818,15 @@ function beforeUnload(event: BeforeUnloadEvent) { if (!dirty.value) return; even
 .knowledge-table-wrap { overflow-x: auto; }
 .knowledge-table { min-width: 820px; }
 .knowledge-table th { white-space: nowrap; color: var(--site-muted); font-size: .76rem; text-transform: uppercase; letter-spacing: .07em; }
+.knowledge-table tbody td { vertical-align: middle; }
 .vocalist-column { width: 28px; min-width: 28px; padding: 0 0 0 12px !important; }
 .vocalist-marker { width: 8px; height: 38px; overflow: hidden; display: flex; flex-direction: column; border-radius: 999px; box-shadow: 0 0 0 1px rgb(24 59 56 / 8%); }
 .vocalist-marker-segment { min-height: 4px; flex: 1; }
-.primary-cell { min-width: 210px; display: grid; gap: 3px; }
-.primary-cell span { color: var(--site-muted); font-size: .75rem; }
+.primary-cell { min-width: 210px; display: flex; align-items: center; gap: 8px; }
+.primary-cell-text { display: grid; gap: 3px; }
+.primary-cell-text > span { color: var(--site-muted); font-size: .75rem; }
+.primary-cell:has(> .primary-cell-status) { padding-block: 6px; }
+.primary-cell-status { flex: 0 0 auto; }
 .tour-name-link { width: fit-content; color: inherit; font-weight: 700; text-decoration: none; text-underline-offset: 3px; }
 .tour-name-link:hover, .tour-name-link:focus-visible { color: rgb(var(--v-theme-secondary)); text-decoration: underline; }
 .event-name-link { width: fit-content; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }

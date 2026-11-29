@@ -106,7 +106,6 @@
             no-data-text="noData.producers" :loading="producerLoading"
             @update:search="searchProducers"
           />
-          <v-select v-model="form.status" label="状态" :items="songStatusItems" />
         </div>
         <v-textarea v-model="form.notes" label="备注" rows="4" auto-grow />
         <SongCallbookEditor
@@ -157,7 +156,7 @@ import {
 import { isApiError } from '@/api'
 import { useConcertRelationOptions } from '@/composables/useConcertRelationOptions'
 import {
-  confidenceLabels, enumItems, songStatusLabels, sourceRelationLabels, sourceReliabilityLabels,
+  confidenceLabels, enumItems, sourceRelationLabels, sourceReliabilityLabels,
   sourceTypeLabels, timezoneSuggestions, toNullable, tourStatusLabels,
 } from '@/utils/concert-admin'
 
@@ -232,7 +231,6 @@ const slugRules = [
 ]
 const tourStatusItems = enumItems(tourStatusLabels)
 const confidenceItems = enumItems(confidenceLabels)
-const songStatusItems = enumItems(songStatusLabels)
 const songSingerItems = [...SONG_SINGERS]
 const sourceTypeItems = enumItems(sourceTypeLabels)
 const sourceReliabilityItems = enumItems(sourceReliabilityLabels)
@@ -351,7 +349,7 @@ async function save() {
       const input = {
         slug: form.slug.trim(), title: form.title.trim(), aliases: normalizedAliases(),
         singer: form.singer.length ? form.singer.join('、') : null,
-        producer: toNullable(form.producer), status: form.status as SongDTO['status'],
+        producer: toNullable(form.producer),
         notes: toNullable(form.notes),
       }
       saved = currentSong.value ? await concertAdminApi.updateSong(currentSong.value.id, input) : await concertAdminApi.createSong(input)

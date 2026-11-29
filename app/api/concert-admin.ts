@@ -3,7 +3,6 @@ import { useHttp, unwrap, type Envelope } from './http'
 
 export const TOUR_STATUSES = ['planned', 'ongoing', 'completed', 'cancelled', 'unknown'] as const
 export const CONFIDENCE_LEVELS = ['confirmed', 'probable', 'unconfirmed', 'conflicting'] as const
-export const SONG_STATUSES = ['active', 'deprecated', 'unknown'] as const
 export const SONG_SINGERS = ['初音ミク', '鏡音リン', '鏡音レン', '巡音ルカ', 'MEIKO', 'KAITO', '重音テト'] as const
 export const EVENT_TYPES = ['concert', 'festival', 'live_stream', 'special', 'unknown'] as const
 export const EVENT_STATUSES = ['planned', 'completed', 'cancelled', 'postponed', 'unknown'] as const
@@ -13,7 +12,6 @@ export const SOURCE_RELATION_TYPES = ['tour_info', 'setlist', 'venue', 'schedule
 
 export type TourStatus = typeof TOUR_STATUSES[number]
 export type Confidence = typeof CONFIDENCE_LEVELS[number]
-export type SongStatus = typeof SONG_STATUSES[number]
 export type SongSinger = typeof SONG_SINGERS[number]
 export type EventType = typeof EVENT_TYPES[number]
 export type EventStatus = typeof EVENT_STATUSES[number]
@@ -125,7 +123,6 @@ export interface SongDTO extends BaseConcertDTO {
   aliases: string[] | null
   singer: string | null
   producer: string | null
-  status: SongStatus
   notes: string | null
   callbook_count: number
 }
@@ -136,7 +133,6 @@ export interface SongInput {
   aliases?: string[] | null
   singer?: string | null
   producer?: string | null
-  status?: SongStatus
   notes?: string | null
 }
 
@@ -267,7 +263,7 @@ export interface ListQuery {
 export type PublicSeriesDTO = Omit<SeriesDTO, 'created_at' | 'updated_at'>
 export type PublicTourDTO = Pick<TourDTO, 'id' | 'slug' | 'name' | 'aliases' | 'organizer' | 'start_date' | 'end_date' | 'status' | 'confidence' | 'event_count' | 'series'>
 export type PublicVenueDTO = Pick<VenueDTO, 'id' | 'slug' | 'name' | 'city' | 'prefecture' | 'timezone'>
-export type PublicSongDTO = Pick<SongDTO, 'id' | 'slug' | 'title' | 'aliases' | 'singer' | 'producer' | 'status'>
+export type PublicSongDTO = Pick<SongDTO, 'id' | 'slug' | 'title' | 'aliases' | 'singer' | 'producer'>
 export type PublicSourceDTO = Pick<SourceDTO, 'id' | 'url' | 'title' | 'publisher' | 'source_type' | 'reliability'>
 export type PublicEventDTO = Pick<EventDTO, 'id' | 'slug' | 'official_name' | 'event_type' | 'city' | 'local_date' | 'status' | 'confidence' | 'miku_percent' | 'miku_solo_count' | 'setlist_count'>
 export type PublicSetlistItemDTO = Pick<SetlistItemDTO, 'id' | 'position' | 'song_id' | 'version_label' | 'is_encore' | 'is_medley' | 'is_tape_song'> & {

@@ -2,7 +2,6 @@ import type {
   Confidence,
   EventStatus,
   EventType,
-  SongStatus,
   SourceRelationType,
   SourceReliability,
   SourceType,
@@ -14,9 +13,6 @@ export const confidenceLabels: Record<Confidence, string> = {
 }
 export const tourStatusLabels: Record<TourStatus, string> = {
   planned: '计划中', ongoing: '进行中', completed: '已结束', cancelled: '已取消', unknown: '未知',
-}
-export const songStatusLabels: Record<SongStatus, string> = {
-  active: '有效', deprecated: '已停用', unknown: '未知',
 }
 export const eventTypeLabels: Record<EventType, string> = {
   concert: '演唱会', festival: '音乐节', live_stream: '线上直播', special: '特别活动', unknown: '未知',
