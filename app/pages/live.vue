@@ -21,7 +21,7 @@
           icon="mdi-map-marker-path" variant="tonal" density="compact"
         >
           正在查看「{{ selectedTourLabel }}」的场次
-          <template #append><v-btn variant="text" size="small" @click="clearTourFilter">查看全部场次</v-btn></template>
+          <template #append><v-btn variant="text" size="small" @click="clearEventFilters">查看全部场次</v-btn></template>
         </v-alert>
 
         <v-alert
@@ -30,6 +30,11 @@
         >
           正在查看「{{ selectedSeriesLabel }}」的巡演
           <template #append><v-btn variant="text" size="small" @click="clearSeriesFilter">查看全部巡演</v-btn></template>
+        </v-alert>
+
+        <v-alert v-if="selectedSongId" class="tour-context" color="secondary" icon="mdi-music-note" variant="tonal" density="compact">
+          收录《{{ selectedSongName ?? ('歌曲 #' + selectedSongId) }}》的场次
+          <template #append><v-btn variant="text" size="small" @click="clearEventFilters">查看全部场次</v-btn></template>
         </v-alert>
 
         <div v-if="section !== 'series'" class="knowledge-toolbar">
@@ -91,12 +96,12 @@
 
         <div v-else-if="section !== 'series' && !items.length && !error" class="knowledge-state">
           <span class="knowledge-state-icon"><v-icon :icon="currentConfig.icon" size="30" /></span>
-          <div><h2>暂无{{ currentConfig.label }}</h2><p v-if="canMaintain" class="muted">可以从右上角新增资料。</p></div>
+          <div><h2>{{ selectedSongId && !search && !filter && !selectedTourId ? '暂无场次收录这首歌曲' : '暂无' + currentConfig.label }}</h2><p v-if="canMaintain && !selectedSongId" class="muted">可以从右上角新增资料。</p></div>
         </div>
 
         <div v-else-if="section !== 'series'" class="knowledge-table-wrap" :aria-busy="loading">
           <v-table class="knowledge-table" hover>
-            <thead><tr><th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th><th>{{ currentConfig.primaryColumn }}</th><th>{{ currentConfig.secondaryColumn }}</th><th v-if="section === 'events'">含葱量</th><th>状态</th><th v-if="canMaintain" class="actions-column">操作</th></tr></thead>
+            <thead><tr><th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th><th>{{ currentConfig.primaryColumn }}</th><th>{{ currentConfig.secondaryColumn }}</th><th v-if="section === 'events'">含葱量</th><th v-if="section !== 'songs'">状态</th><th v-if="canMaintain || section === 'songs'" class="actions-column">操作</th></tr></thead>
             <tbody>
               <tr v-for="item in items" :key="`${section}-${item.id}`">
                 <td v-if="section === 'songs'" class="vocalist-column">
@@ -117,20 +122,28 @@
                     </a>
                     <button v-else-if="isEvent(item)" type="button" class="event-name-link" @click="openSetlist(item)">{{ primaryText(item) }}</button>
                     <strong v-else>{{ primaryText(item) }}</strong>
+                    <span v-if="section === 'songs' && 'producer' in item && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
                     <span>{{ itemSlug(item) }}</span>
                     <span v-if="isTour(item) && item.series">所属系列 · {{ item.series.name }}</span>
                   </div>
                 </td>
                 <td>{{ secondaryText(item) }}</td>
                 <td v-if="section === 'events'">{{ isEvent(item) && item.miku_percent !== null ? `${item.miku_percent}%（${item.miku_solo_count}/${item.setlist_count}）` : '—' }}</td>
-                <td><v-chip size="small" variant="tonal" :color="statusColor(item)">{{ statusText(item) }}</v-chip></td>
-                <td v-if="canMaintain" class="actions-column">
+                <td v-if="section !== 'songs'"><v-chip size="small" variant="tonal" :color="statusColor(item)">{{ statusText(item) }}</v-chip></td>
+                <td v-if="canMaintain || section === 'songs'" class="actions-column">
                   <v-btn
-                    v-if="section === 'events'" icon="mdi-content-copy" variant="text" size="small"
+                    v-if="section === 'songs' && 'producer' in item" icon variant="text" size="small"
+                    :aria-label="'反查' + item.title + '的演出场次'" @click="openSongEvents(item)"
+                  >
+                    <v-icon icon="mdi-magnify" />
+                    <v-tooltip activator="parent" location="top">反查演出场次</v-tooltip>
+                  </v-btn>
+                  <v-btn
+                    v-if="canMaintain && section === 'events'" icon="mdi-content-copy" variant="text" size="small"
                     :aria-label="`复制${primaryText(item)}`" @click="openCopy(item)"
                   />
-                  <v-btn icon="mdi-pencil-outline" variant="text" size="small" aria-label="编辑" @click="openEdit(item)" />
-                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" aria-label="删除" @click="openDelete(item)" />
+                  <v-btn v-if="canMaintain" icon="mdi-pencil-outline" variant="text" size="small" aria-label="编辑" @click="openEdit(item)" />
+                  <v-btn v-if="canMaintain" icon="mdi-delete-outline" variant="text" color="error" size="small" aria-label="删除" @click="openDelete(item)" />
                 </td>
               </tr>
             </tbody>
@@ -194,7 +207,7 @@ import { useDisplay } from 'vuetify'
 import ConcertEventEditor from '@/components/admin/ConcertEventEditor.vue'
 import ConcertReferenceEditor from '@/components/admin/ConcertReferenceEditor.vue'
 import {
-  EVENT_STATUSES, EVENT_TYPES, SONG_STATUSES, SOURCE_RELIABILITIES, SOURCE_TYPES, TOUR_STATUSES,
+  EVENT_STATUSES, EVENT_TYPES, SOURCE_RELIABILITIES, SOURCE_TYPES, TOUR_STATUSES,
   isApiError, useConcertAdminApi,
   type ConcertPaginationDTO, type ConcertResource, type EventDTO,
   type SongDTO, type SourceDTO, type TourDTO, type VenueDTO,
@@ -206,7 +219,7 @@ import {
 import { useAppStore } from '@/stores/app'
 import {
   enumItems, eventStatusLabels, eventTypeLabels, formatDate,
-  songStatusLabels, sourceReliabilityLabels, sourceTypeLabels, tourStatusLabels,
+  sourceReliabilityLabels, sourceTypeLabels, tourStatusLabels,
 } from '@/utils/concert-admin'
 
 type SeriesFilter = number | 'unassigned'
@@ -259,6 +272,9 @@ const browseApi = computed(() => canMaintain.value ? concertAdminApi : concertRe
 const section = ref<ConcertResource>(parseSection(route.query.section))
 const selectedTourId = ref<number | null>(section.value === 'events' ? parseConcertId(route.query.tour_id) : null)
 const selectedTourName = ref<string | null>(null)
+const selectedSongId = ref<number | null>(section.value === 'events' ? parseConcertId(route.query.song_id) : null)
+const selectedSongName = ref<string | null>(null)
+let lastEventSongId: number | null = null
 const selectedSeriesId = ref<SeriesFilter | null>(section.value === 'tours' ? parseSeriesFilter(route.query.series_id) : null)
 const selectedSeriesName = ref<string | null>(null)
 const unassignedTourCount = ref<number | null>(null)
@@ -304,7 +320,6 @@ const selectedTourLabel = computed(() => selectedTourName.value ?? `巡演 #${se
 const filterItems = computed(() => {
   if (section.value === 'events') return enumItems(eventStatusLabels)
   if (section.value === 'tours') return enumItems(tourStatusLabels)
-  if (section.value === 'songs') return enumItems(songStatusLabels)
   if (section.value === 'sources') return enumItems(sourceTypeLabels)
   return []
 })
@@ -337,10 +352,12 @@ onBeforeUnmount(() => {
 
 const listStates = new Map<string, { search: string; filter: string | null; page: number }>()
 const sectionParents = new Map<ConcertResource, SeriesFilter | null>()
-const listStateKey = (resource: ConcertResource, parentId: SeriesFilter | null) => `${resource}:${parentId ?? ''}`
+const listStateKey = (resource: ConcertResource, parentId: SeriesFilter | null, songId: number | null) =>
+  [resource, parentId, songId].join(':')
 let listRequestVersion = 0
 let setlistRequestVersion = 0
 let tourRequestVersion = 0
+let songRequestVersion = 0
 let seriesRequestVersion = 0
 
 watch(canMaintain, (allowed) => {
@@ -356,24 +373,29 @@ watch(canMaintain, (allowed) => {
   }
   items.value = []
   void loadSelectedTour()
+  void loadSelectedSong()
   void loadSelectedSeries()
   void loadItems(pagination.value.page)
 })
 
-watch(() => [route.query.section, route.query.tour_id, route.query.series_id] as const, ([sectionQuery, tourIdQuery, seriesIdQuery]) => {
+watch(() => [route.query.section, route.query.tour_id, route.query.series_id, route.query.song_id] as const, ([sectionQuery, tourIdQuery, seriesIdQuery, songIdQuery]) => {
   const nextSection = parseSection(sectionQuery)
   const nextTourId = nextSection === 'events' ? parseConcertId(tourIdQuery) : null
   const nextSeriesId = nextSection === 'tours' ? parseSeriesFilter(seriesIdQuery) : null
-  if (nextSection === section.value && nextTourId === selectedTourId.value && nextSeriesId === selectedSeriesId.value) return
+  const nextSongId = nextSection === 'events' ? parseConcertId(songIdQuery) : null
+  if (nextSection === section.value && nextTourId === selectedTourId.value && nextSeriesId === selectedSeriesId.value && nextSongId === selectedSongId.value) return
   const currentParentId = selectedTourId.value ?? selectedSeriesId.value
-  listStates.set(listStateKey(section.value, currentParentId), {
+  listStates.set(listStateKey(section.value, currentParentId, selectedSongId.value), {
     search: search.value, filter: filter.value, page: pagination.value.page,
   })
   sectionParents.set(section.value, currentParentId)
-  const saved = listStates.get(listStateKey(nextSection, nextTourId ?? nextSeriesId))
+  if (section.value === 'events') lastEventSongId = selectedSongId.value
+  const saved = listStates.get(listStateKey(nextSection, nextTourId ?? nextSeriesId, nextSongId))
   section.value = nextSection
   selectedTourId.value = nextTourId
   selectedTourName.value = null
+  selectedSongId.value = nextSongId
+  selectedSongName.value = null
   selectedSeriesId.value = nextSeriesId
   selectedSeriesName.value = null
   unassignedTourCount.value = null
@@ -382,6 +404,7 @@ watch(() => [route.query.section, route.query.tour_id, route.query.series_id] as
   pagination.value = { page: saved?.page ?? 0, page_size: PAGE_SIZE, total: 0, has_more: false }
   items.value = []
   void loadSelectedTour()
+  void loadSelectedSong()
   void loadSelectedSeries()
   void loadItems(saved?.page ?? 0)
 })
@@ -390,6 +413,7 @@ watch(dirty, value => { if (!value) pendingRoute.value = null })
 onMounted(() => {
   window.addEventListener('beforeunload', beforeUnload)
   void loadSelectedTour()
+  void loadSelectedSong()
   void loadSelectedSeries()
   void loadItems(0)
 })
@@ -408,6 +432,7 @@ async function loadItems(page: number) {
   try {
     const query: Record<string, string | number | undefined> = { page, page_size: PAGE_SIZE, q: search.value || undefined }
     if (section.value === 'events' && selectedTourId.value) query.tour_id = selectedTourId.value
+    if (section.value === 'events' && selectedSongId.value) query.song_id = selectedSongId.value
     if (section.value === 'tours' && selectedSeriesId.value) query.series_id = selectedSeriesId.value
     if (filter.value) {
       if (section.value === 'sources') query.source_type = filter.value
@@ -467,7 +492,7 @@ function tourEventsHref(tour: PublicTourDTO): string { return `/live?section=eve
 function openTourEvents(tour: PublicTourDTO) {
   runGuarded(() => {
     resetEditor()
-    void router.push({ query: { ...route.query, section: 'events', tour_id: tour.id, series_id: undefined } })
+    void router.push({ query: { ...route.query, section: 'events', tour_id: tour.id, series_id: undefined, song_id: undefined } })
   })
 }
 function openCopy(item: KnowledgeRecord) {
@@ -486,7 +511,7 @@ function requestSection(value: string) {
   if (next === section.value) return
   runGuarded(() => {
     resetEditor()
-    void router.push({ query: { ...route.query, section: next, tour_id: next === 'events' ? sectionParents.get(next) ?? undefined : undefined, series_id: next === 'tours' ? sectionParents.get(next) ?? undefined : undefined } })
+    void router.push({ query: { ...route.query, section: next, song_id: next === 'events' ? lastEventSongId ?? undefined : undefined, tour_id: next === 'events' ? sectionParents.get(next) ?? undefined : undefined, series_id: next === 'tours' ? sectionParents.get(next) ?? undefined : undefined } })
   })
 }
 
@@ -518,8 +543,30 @@ async function loadSelectedSeries() {
   }
 }
 
-function clearTourFilter() {
-  void router.push({ query: { ...route.query, section: 'events', tour_id: undefined } })
+function openSongEvents(song: PublicSongDTO) {
+  runGuarded(() => {
+    resetEditor()
+    void router.push({ query: { ...route.query, section: 'events', song_id: song.id, tour_id: undefined, series_id: undefined } })
+  })
+}
+
+function clearEventFilters() {
+  runGuarded(() => {
+    resetEditor()
+    void router.push({ query: { ...route.query, section: 'events', tour_id: undefined, song_id: undefined } })
+  })
+}
+
+async function loadSelectedSong() {
+  const version = ++songRequestVersion
+  const id = selectedSongId.value
+  if (!id) return
+  try {
+    const song = await browseApi.value.getSong(id)
+    if (version === songRequestVersion) selectedSongName.value = song.title
+  } catch {
+    if (version === songRequestVersion) selectedSongName.value = null
+  }
 }
 
 async function loadSelectedTour() {
@@ -636,7 +683,6 @@ function vocalistColorLabel(item: KnowledgeRecord): string {
 function statusText(item: KnowledgeRecord): string {
   if ('event_type' in item) return `${eventTypeLabels[item.event_type]} · ${eventStatusLabels[item.status]}`
   if ('organizer' in item) return tourStatusLabels[item.status]
-  if ('producer' in item) return songStatusLabels[item.status]
   if ('source_type' in item) return `${sourceTypeLabels[item.source_type]} · ${sourceReliabilityLabels[item.reliability]}`
   return '有效'
 }

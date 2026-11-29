@@ -267,7 +267,7 @@ export interface ListQuery {
 export type PublicSeriesDTO = Omit<SeriesDTO, 'created_at' | 'updated_at'>
 export type PublicTourDTO = Pick<TourDTO, 'id' | 'slug' | 'name' | 'organizer' | 'start_date' | 'end_date' | 'status' | 'confidence' | 'event_count' | 'series'>
 export type PublicVenueDTO = Pick<VenueDTO, 'id' | 'slug' | 'name' | 'city' | 'prefecture' | 'timezone'>
-export type PublicSongDTO = Pick<SongDTO, 'id' | 'slug' | 'title' | 'singer' | 'producer' | 'status'>
+export type PublicSongDTO = Pick<SongDTO, 'id' | 'slug' | 'title' | 'aliases' | 'singer' | 'producer' | 'status'>
 export type PublicSourceDTO = Pick<SourceDTO, 'id' | 'url' | 'title' | 'publisher' | 'source_type' | 'reliability'>
 export type PublicEventDTO = Pick<EventDTO, 'id' | 'slug' | 'official_name' | 'event_type' | 'city' | 'local_date' | 'status' | 'confidence' | 'miku_percent' | 'miku_solo_count' | 'setlist_count'>
 export type PublicSetlistItemDTO = Pick<SetlistItemDTO, 'id' | 'position' | 'song_id' | 'version_label' | 'is_encore' | 'is_medley' | 'is_tape_song'> & {
@@ -375,6 +375,7 @@ export const useConcertReadApi = () => {
     getSetlist: (id: number) => get<PublicSetlistItemDTO[]>('events/' + encodeId(id) + '/setlist'),
     listVenues: (query: ListQuery) => get<ConcertPageDTO<PublicVenueDTO>>('venues', query),
     listSongs: (query: ListQuery) => get<ConcertPageDTO<PublicSongDTO>>('songs', query),
+    getSong: (id: number) => get<Pick<SongDTO, 'id' | 'title'>>('songs/' + encodeId(id)),
     listSources: (query: ListQuery) => get<ConcertPageDTO<PublicSourceDTO>>('sources', query),
   }
 }

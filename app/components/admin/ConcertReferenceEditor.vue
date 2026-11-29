@@ -83,7 +83,7 @@
         <div class="form-grid">
           <v-text-field v-model.trim="form.city" label="城市 *" :rules="requiredRules" />
           <v-text-field v-model.trim="form.prefecture" label="州、省或都道府县" />
-          <v-text-field v-model.trim="form.country_code" label="国家代码" maxlength="2" hint="ISO 两位代码，如 JP" persistent-hint />
+          <v-text-field v-model.trim="form.country_code" label="地区代码" maxlength="2" hint="ISO 两位地区代码，如 HK、JP" persistent-hint />
           <v-combobox v-model.trim="form.timezone" label="IANA 时区 *" :items="timezoneSuggestions" :rules="requiredRules" />
         </div>
         <v-text-field v-model.trim="form.address" label="详细地址" />
