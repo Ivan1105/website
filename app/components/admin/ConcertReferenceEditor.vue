@@ -8,11 +8,22 @@
     <v-alert v-if="error" type="error" variant="tonal" density="comfortable" closable @click:close="error = null">{{ error }}</v-alert>
 
     <v-form class="editor-form" @submit.prevent="save">
-      <template v-if="resource === 'tours'">
+      <template v-if="resource === 'series'">
+        <v-text-field v-model.trim="form.name" label="系列名称 *" :rules="requiredRules" />
+        <v-text-field v-model.trim="form.name_original" label="原文名称" />
+        <v-text-field v-model.trim="form.slug" label="Slug *" :rules="slugRules" />
+        <v-combobox v-model="form.aliases" label="别名" multiple chips closable-chips clearable />
+        <v-textarea v-model="form.description" label="简介" rows="4" auto-grow />
+      </template>
+      <template v-else-if="resource === 'tours'">
         <v-text-field v-model.trim="form.name" label="巡演名称 *" :rules="requiredRules" />
         <v-text-field v-model.trim="form.name_original" label="原文名称" />
         <v-text-field v-model.trim="form.slug" label="Slug *" hint="仅小写字母、数字和连字符" persistent-hint :rules="slugRules" />
         <v-combobox v-model="form.aliases" label="别名" multiple chips closable-chips clearable />
+        <v-autocomplete
+          v-model="form.series_id" label="所属系列" :items="seriesItems" item-title="name" item-value="id"
+          :loading="seriesLoading" clearable no-filter hint="输入名称搜索系列" @update:search="loadSeriesOptions"
+        />
         <v-text-field v-model.trim="form.organizer" label="主办方" />
         <div class="form-grid">
           <v-text-field v-model="form.start_date" label="开始日期" type="date" />
@@ -134,12 +145,15 @@ import {
   sourceTypeLabels, timezoneSuggestions, toNullable, tourStatusLabels,
 } from '@/utils/concert-admin'
 
-type ReferenceResource = 'tours' | 'venues' | 'songs' | 'sources'
-type ReferenceRecord = TourDTO | VenueDTO | SongDTO | SourceDTO
+import type { SeriesDTO, SeriesSummaryDTO } from '@/api/concert-admin'
+
+type ReferenceResource = 'series' | 'tours' | 'venues' | 'songs' | 'sources'
+type ReferenceRecord = SeriesDTO | TourDTO | VenueDTO | SongDTO | SourceDTO
 interface EditableTourSource extends Omit<TourSourceInput, 'source_id'> { key: string; source_id: number | null; is_primary: boolean; note: string }
 type SourceOption = SourceDTO & { display_title: string }
 
 interface ReferenceFormState {
+  series_id: number | null; description: string
   slug: string; name: string; name_original: string; aliases: string[]; organizer: string
   start_date: string; end_date: string; status: string; confidence: string; notes: string
   city: string; prefecture: string; country_code: string; address: string; timezone: string
@@ -176,7 +190,16 @@ const producerLoading = ref(false)
 let producerRequest = 0
 const form = reactive<ReferenceFormState>(emptyForm())
 
-const labels: Record<ReferenceResource, string> = { tours: '巡演', venues: '场地', songs: '歌曲', sources: '资料来源' }
+const seriesOptions = ref<SeriesSummaryDTO[]>([])
+const seriesLoading = ref(false)
+let seriesRequest = 0
+const { items: seriesItems } = useConcertRelationOptions(
+  seriesOptions, () => [form.series_id],
+  async id => await concertAdminApi.getSeries(id),
+  (id, loading) => ({ id, name: loading ? '正在加载系列…' : '系列名称不可用' }),
+)
+
+const labels: Record<ReferenceResource, string> = { series: '系列', tours: '巡演', venues: '场地', songs: '歌曲', sources: '资料来源' }
 const resourceLabel = computed(() => labels[props.resource])
 const resourceEyebrow = computed(() => props.resource.toUpperCase())
 const hasCurrentRecord = computed(() => props.resource === 'tours' ? !!currentTour.value : props.resource === 'songs' ? !!currentSong.value : !!props.record)
@@ -201,6 +224,7 @@ watch([form, tourSources], () => {
 
 function emptyForm(): ReferenceFormState {
   return {
+    series_id: null, description: '',
     slug: '', name: '', name_original: '', aliases: [], organizer: '', start_date: '', end_date: '',
     status: 'unknown', confidence: 'confirmed', notes: '', city: '', prefecture: '', country_code: '',
     address: '', timezone: 'Asia/Tokyo', latitude: null, longitude: null, official_url: '', title: '',
@@ -218,6 +242,9 @@ async function reset() {
   baseDirty.value = false
   callbookDirty.value = false
   tourSources.value = []
+  ++seriesRequest
+  seriesLoading.value = false
+  seriesOptions.value = currentTour.value?.series ? [currentTour.value.series] : []
   relationsLoading.value = false
   relationsLoadFailed.value = false
   if (record) {
@@ -238,6 +265,7 @@ async function reset() {
   })
   if (props.resource === 'songs') void loadProducerOptions()
   if (props.resource === 'tours') {
+    void loadSeriesOptions()
     await loadSourceOptions()
     if (currentTour.value) await loadTourSources(currentTour.value.id, version)
     if (version === resetVersion) markClean()
@@ -252,8 +280,15 @@ async function save() {
   saving.value = true
   try {
     let saved: ReferenceRecord
-    if (props.resource === 'tours') {
+    if (props.resource === 'series') {
       const input = {
+        slug: form.slug.trim(), name: form.name.trim(), name_original: toNullable(form.name_original),
+        aliases: normalizedAliases(), description: toNullable(form.description),
+      }
+      saved = props.record ? await concertAdminApi.updateSeries(props.record.id, input) : await concertAdminApi.createSeries(input)
+    } else if (props.resource === 'tours') {
+      const input = {
+        series_id: form.series_id ?? null,
         slug: form.slug.trim(), name: form.name.trim(), name_original: toNullable(form.name_original),
         aliases: normalizedAliases(), organizer: toNullable(form.organizer), start_date: form.start_date || null,
         end_date: form.end_date || null, status: form.status as TourDTO['status'],
@@ -313,6 +348,23 @@ function normalizedAliases(): string[] | null {
   const aliases = [...new Set(form.aliases.map(item => item.trim()).filter(Boolean))]
   return aliases.length ? aliases : null
 }
+async function loadSeriesOptions(search = '') {
+  if (props.resource !== 'tours') return
+  const version = ++seriesRequest
+  seriesLoading.value = true
+  try {
+    const result = await concertAdminApi.listSeries({ q: search.trim() || undefined })
+    if (version !== seriesRequest) return
+    const selected = seriesOptions.value.find(item => item.id === form.series_id)
+    seriesOptions.value = selected && !result.items.some(item => item.id === selected.id)
+      ? [selected, ...result.items] : result.items
+  } catch (caught) {
+    if (version === seriesRequest) error.value = isApiError(caught) ? caught.message : '暂时无法搜索系列。'
+  } finally {
+    if (version === seriesRequest) seriesLoading.value = false
+  }
+}
+
 function addTourSource() { tourSources.value.push({ key: crypto.randomUUID(), source_id: null, relation_type: 'tour_info', is_primary: false, note: '' }) }
 function toTourSourceInput(item: EditableTourSource): TourSourceInput { return { source_id: item.source_id!, relation_type: item.relation_type, is_primary: item.is_primary, note: toNullable(item.note) } }
 function hasDuplicatePrimarySources() { const types = tourSources.value.filter(item => item.is_primary).map(item => item.relation_type); return new Set(types).size !== types.length }

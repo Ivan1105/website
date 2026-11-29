@@ -24,6 +24,14 @@
           <template #append><v-btn variant="text" size="small" @click="clearTourFilter">查看全部场次</v-btn></template>
         </v-alert>
 
+        <v-alert
+          v-if="section === 'tours' && selectedSeriesId" class="tour-context" color="secondary"
+          icon="mdi-layers-outline" variant="tonal" density="compact"
+        >
+          正在查看「{{ selectedSeriesName ?? ('系列 #' + selectedSeriesId) }}」的巡演
+          <template #append><v-btn variant="text" size="small" @click="clearSeriesFilter">查看全部巡演</v-btn></template>
+        </v-alert>
+
         <div class="knowledge-toolbar">
           <v-text-field
             v-model.trim="search" label="搜索" prepend-inner-icon="mdi-magnify" hide-details clearable
@@ -54,7 +62,7 @@
 
         <div v-else class="knowledge-table-wrap" :aria-busy="loading">
           <v-table class="knowledge-table" hover>
-            <thead><tr><th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th><th>{{ currentConfig.primaryColumn }}</th><th>{{ currentConfig.secondaryColumn }}</th><th v-if="section === 'events'">含葱量</th><th>状态</th><th v-if="canMaintain" class="actions-column">操作</th></tr></thead>
+            <thead><tr><th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th><th>{{ currentConfig.primaryColumn }}</th><th>{{ currentConfig.secondaryColumn }}</th><th v-if="section === 'events'">含葱量</th><th v-if="section !== 'series'">状态</th><th v-if="canMaintain" class="actions-column">操作</th></tr></thead>
             <tbody>
               <tr v-for="item in items" :key="`${section}-${item.id}`">
                 <td v-if="section === 'songs'" class="vocalist-column">
@@ -73,14 +81,19 @@
                     >
                       {{ primaryText(item) }}
                     </a>
+                    <a
+                      v-else-if="'tour_count' in item" :href="seriesToursHref(item)" class="tour-name-link"
+                      @click.prevent="openSeriesTours(item)"
+                    >{{ primaryText(item) }}</a>
                     <button v-else-if="isEvent(item)" type="button" class="event-name-link" @click="openSetlist(item)">{{ primaryText(item) }}</button>
                     <strong v-else>{{ primaryText(item) }}</strong>
                     <span>{{ itemSlug(item) }}</span>
+                    <span v-if="isTour(item) && item.series">所属系列 · {{ item.series.name }}</span>
                   </div>
                 </td>
                 <td>{{ secondaryText(item) }}</td>
                 <td v-if="section === 'events'">{{ isEvent(item) && item.miku_percent !== null ? `${item.miku_percent}%（${item.miku_solo_count}/${item.setlist_count}）` : '—' }}</td>
-                <td><v-chip size="small" variant="tonal" :color="statusColor(item)">{{ statusText(item) }}</v-chip></td>
+                <td v-if="section !== 'series'"><v-chip size="small" variant="tonal" :color="statusColor(item)">{{ statusText(item) }}</v-chip></td>
                 <td v-if="canMaintain" class="actions-column">
                   <v-btn
                     v-if="section === 'events'" icon="mdi-content-copy" variant="text" size="small"
@@ -158,7 +171,7 @@ import {
 } from '@/api'
 import {
   useConcertReadApi,
-  type PublicEventDTO, type PublicSetlistItemDTO, type PublicSongDTO, type PublicSourceDTO, type PublicTourDTO, type PublicVenueDTO,
+  type PublicSeriesDTO, type SeriesDTO, type PublicEventDTO, type PublicSetlistItemDTO, type PublicSongDTO, type PublicSourceDTO, type PublicTourDTO, type PublicVenueDTO,
 } from '@/api/concert-admin'
 import { useAppStore } from '@/stores/app'
 import {
@@ -166,10 +179,10 @@ import {
   songStatusLabels, sourceReliabilityLabels, sourceTypeLabels, tourStatusLabels,
 } from '@/utils/concert-admin'
 
-type KnowledgeRecord = PublicEventDTO | PublicTourDTO | PublicVenueDTO | PublicSongDTO | PublicSourceDTO
+type KnowledgeRecord = PublicSeriesDTO | PublicEventDTO | PublicTourDTO | PublicVenueDTO | PublicSongDTO | PublicSourceDTO
 type EditableRecord = EventDTO | ReferenceRecord
 type ViewSetlistItem = PublicSetlistItemDTO & { notes?: string | null }
-type ReferenceRecord = TourDTO | VenueDTO | SongDTO | SourceDTO
+type ReferenceRecord = SeriesDTO | TourDTO | VenueDTO | SongDTO | SourceDTO
 type VocalistColor = 'miku' | 'rin' | 'len' | 'luka' | 'meiko' | 'kaito' | 'teto' | 'other'
 interface SectionConfig { value: ConcertResource; label: string; singular: string; icon: string; primaryColumn: string; secondaryColumn: string; searchPlaceholder: string }
 
@@ -184,6 +197,7 @@ const vocalistColorMap: Readonly<Record<string, VocalistColor>> = {
   '重音テト': 'teto',
 }
 const sections: SectionConfig[] = [
+  { value: 'series', label: '系列', singular: '系列', icon: 'mdi-layers-outline', primaryColumn: '系列', secondaryColumn: '巡演数量 / 简介', searchPlaceholder: '搜索系列名称、原文名称或 slug' },
   { value: 'tours', label: '巡演', singular: '巡演', icon: 'mdi-map-marker-path', primaryColumn: '巡演', secondaryColumn: '日期 / 主办方 / 场次', searchPlaceholder: '搜索巡演名称、主办方或 slug' },
   { value: 'events', label: '演出场次', singular: '场次', icon: 'mdi-calendar-star-outline', primaryColumn: '场次', secondaryColumn: '日期 / 城市', searchPlaceholder: '搜索场次名称、城市或 slug' },
   { value: 'venues', label: '场地', singular: '场地', icon: 'mdi-stadium-outline', primaryColumn: '场地', secondaryColumn: '位置 / 时区', searchPlaceholder: '搜索场地、城市或 slug' },
@@ -201,8 +215,10 @@ const canMaintain = computed(() => appStore.authInitialized && !appStore.userInf
   && !appStore.userInfoError && appStore.isLoggedIn && appStore.userInfo?.role === 'admin')
 const browseApi = computed(() => canMaintain.value ? concertAdminApi : concertReadApi)
 const section = ref<ConcertResource>(parseSection(route.query.section))
-const selectedTourId = ref<number | null>(section.value === 'events' ? parseTourId(route.query.tour_id) : null)
+const selectedTourId = ref<number | null>(section.value === 'events' ? parseConcertId(route.query.tour_id) : null)
 const selectedTourName = ref<string | null>(null)
+const selectedSeriesId = ref<number | null>(section.value === 'tours' ? parseConcertId(route.query.series_id) : null)
+const selectedSeriesName = ref<string | null>(null)
 const items = ref<KnowledgeRecord[]>([])
 const pagination = ref<ConcertPaginationDTO>({ page: 0, page_size: PAGE_SIZE, total: 0, has_more: false })
 const search = ref('')
@@ -274,18 +290,16 @@ onBeforeUnmount(() => {
 })
 
 const listStates = new Map<string, { search: string; filter: string | null; page: number }>()
-const sectionTours = new Map<ConcertResource, number | null>()
-const listStateKey = (resource: ConcertResource, tourId: number | null) => `${resource}:${tourId ?? ''}`
+const sectionParents = new Map<ConcertResource, number | null>()
+const listStateKey = (resource: ConcertResource, parentId: number | null) => `${resource}:${parentId ?? ''}`
 let listRequestVersion = 0
 let setlistRequestVersion = 0
 let tourRequestVersion = 0
+let seriesRequestVersion = 0
 
 watch(canMaintain, (allowed) => {
   if (!allowed) {
-    editorOpen.value = false
-    editingRecord.value = null
-    copyingRecord.value = null
-    dirty.value = false
+    resetEditor()
     closeDelete()
     cancelDiscard()
     successOpen.value = false
@@ -296,26 +310,32 @@ watch(canMaintain, (allowed) => {
   }
   items.value = []
   void loadSelectedTour()
+  void loadSelectedSeries()
   void loadItems(pagination.value.page)
 })
 
-watch(() => [route.query.section, route.query.tour_id] as const, ([sectionQuery, tourIdQuery]) => {
+watch(() => [route.query.section, route.query.tour_id, route.query.series_id] as const, ([sectionQuery, tourIdQuery, seriesIdQuery]) => {
   const nextSection = parseSection(sectionQuery)
-  const nextTourId = nextSection === 'events' ? parseTourId(tourIdQuery) : null
-  if (nextSection === section.value && nextTourId === selectedTourId.value) return
-  listStates.set(listStateKey(section.value, selectedTourId.value), {
+  const nextTourId = nextSection === 'events' ? parseConcertId(tourIdQuery) : null
+  const nextSeriesId = nextSection === 'tours' ? parseConcertId(seriesIdQuery) : null
+  if (nextSection === section.value && nextTourId === selectedTourId.value && nextSeriesId === selectedSeriesId.value) return
+  const currentParentId = selectedTourId.value ?? selectedSeriesId.value
+  listStates.set(listStateKey(section.value, currentParentId), {
     search: search.value, filter: filter.value, page: pagination.value.page,
   })
-  sectionTours.set(section.value, selectedTourId.value)
-  const saved = listStates.get(listStateKey(nextSection, nextTourId))
+  sectionParents.set(section.value, currentParentId)
+  const saved = listStates.get(listStateKey(nextSection, nextTourId ?? nextSeriesId))
   section.value = nextSection
   selectedTourId.value = nextTourId
   selectedTourName.value = null
+  selectedSeriesId.value = nextSeriesId
+  selectedSeriesName.value = null
   search.value = saved?.search ?? ''
   filter.value = saved?.filter ?? null
   pagination.value = { page: saved?.page ?? 0, page_size: PAGE_SIZE, total: 0, has_more: false }
   items.value = []
   void loadSelectedTour()
+  void loadSelectedSeries()
   void loadItems(saved?.page ?? 0)
 })
 watch(dirty, value => { if (!value) pendingRoute.value = null })
@@ -323,6 +343,7 @@ watch(dirty, value => { if (!value) pendingRoute.value = null })
 onMounted(() => {
   window.addEventListener('beforeunload', beforeUnload)
   void loadSelectedTour()
+  void loadSelectedSeries()
   void loadItems(0)
 })
 onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
@@ -340,12 +361,14 @@ async function loadItems(page: number) {
   try {
     const query: Record<string, string | number | undefined> = { page, page_size: PAGE_SIZE, q: search.value || undefined }
     if (section.value === 'events' && selectedTourId.value) query.tour_id = selectedTourId.value
+    if (section.value === 'tours' && selectedSeriesId.value) query.series_id = selectedSeriesId.value
     if (filter.value) {
       if (section.value === 'sources') query.source_type = filter.value
       else query.status = filter.value
     }
     const api = browseApi.value
-    const result = section.value === 'events' ? await api.listEvents(query)
+    const result = section.value === 'series' ? await api.listSeries(query)
+      : section.value === 'events' ? await api.listEvents(query)
       : section.value === 'tours' ? await api.listTours(query)
         : section.value === 'venues' ? await api.listVenues(query)
           : section.value === 'songs' ? await api.listSongs(query)
@@ -386,11 +409,8 @@ function setlistVocalistColors(item: ViewSetlistItem): VocalistColor[] {
 function tourEventsHref(tour: PublicTourDTO): string { return `/live?section=events&tour_id=${tour.id}` }
 function openTourEvents(tour: PublicTourDTO) {
   runGuarded(() => {
-    editorOpen.value = false
-    editingRecord.value = null
-    copyingRecord.value = null
-    dirty.value = false
-    void router.push({ query: { ...route.query, section: 'events', tour_id: tour.id } })
+    resetEditor()
+    void router.push({ query: { ...route.query, section: 'events', tour_id: tour.id, series_id: undefined } })
   })
 }
 function openCopy(item: KnowledgeRecord) {
@@ -401,18 +421,44 @@ function openCopy(item: KnowledgeRecord) {
   editorOpen.value = true
 }
 function handleDrawerModel(open: boolean) { if (!open) requestCloseEditor() }
-function requestCloseEditor() { runGuarded(() => { editorOpen.value = false; editingRecord.value = null; copyingRecord.value = null; dirty.value = false }) }
+function requestCloseEditor() { runGuarded(resetEditor) }
+function resetEditor() { editorOpen.value = false; editingRecord.value = null; copyingRecord.value = null; dirty.value = false }
 
 function requestSection(value: string) {
   const next = parseSection(value)
   if (next === section.value) return
   runGuarded(() => {
-    editorOpen.value = false
-    editingRecord.value = null
-    copyingRecord.value = null
-    dirty.value = false
-    void router.push({ query: { ...route.query, section: next, tour_id: next === 'events' ? sectionTours.get(next) ?? undefined : undefined } })
+    resetEditor()
+    void router.push({ query: { ...route.query, section: next, tour_id: next === 'events' ? sectionParents.get(next) ?? undefined : undefined, series_id: next === 'tours' ? sectionParents.get(next) ?? undefined : undefined } })
   })
+}
+
+function seriesToursHref(series: PublicSeriesDTO): string { return '/live?section=tours&series_id=' + series.id }
+
+function openSeriesTours(series: PublicSeriesDTO) {
+  runGuarded(() => {
+    resetEditor()
+    void router.push({ query: { ...route.query, section: 'tours', series_id: series.id, tour_id: undefined } })
+  })
+}
+
+function clearSeriesFilter() {
+  runGuarded(() => {
+    resetEditor()
+    void router.push({ query: { ...route.query, section: 'tours', series_id: undefined } })
+  })
+}
+
+async function loadSelectedSeries() {
+  const version = ++seriesRequestVersion
+  const id = selectedSeriesId.value
+  if (!id) return
+  try {
+    const series = await browseApi.value.getSeries(id)
+    if (version === seriesRequestVersion) selectedSeriesName.value = series.name
+  } catch {
+    if (version === seriesRequestVersion) selectedSeriesName.value = null
+  }
 }
 
 function clearTourFilter() {
@@ -480,7 +526,8 @@ async function confirmDelete() {
   deleting.value = true
   deleteError.value = null
   try {
-    if (section.value === 'events') await concertAdminApi.deleteEvent(item.id)
+    if (section.value === 'series') await concertAdminApi.deleteSeries(item.id)
+    else if (section.value === 'events') await concertAdminApi.deleteEvent(item.id)
     else if (section.value === 'tours') await concertAdminApi.deleteTour(item.id)
     else if (section.value === 'venues') await concertAdminApi.deleteVenue(item.id)
     else if (section.value === 'songs') await concertAdminApi.deleteSong(item.id)
@@ -512,6 +559,7 @@ function isTour(item: KnowledgeRecord): item is PublicTourDTO { return section.v
 function isEvent(item: KnowledgeRecord): item is PublicEventDTO { return section.value === 'events' && 'official_name' in item }
 function itemSlug(item: KnowledgeRecord): string { return 'slug' in item ? item.slug : `ID ${item.id}` }
 function secondaryText(item: KnowledgeRecord): string {
+  if ('tour_count' in item) return ['共 ' + item.tour_count + ' 条巡演', item.description].filter(Boolean).join(' · ')
   if ('official_name' in item) return [formatDate(item.local_date), item.city].filter(Boolean).join(' · ')
   if ('organizer' in item) return [[item.start_date, item.end_date].filter(Boolean).join(' — ') || '日期未设置', item.organizer, `共 ${item.event_count ?? 0} 场`].filter(Boolean).join(' · ')
   if ('timezone' in item) return `${item.city}${item.prefecture ? ` · ${item.prefecture}` : ''} · ${item.timezone}`
@@ -546,10 +594,10 @@ function parseSection(value: unknown): ConcertResource {
   const candidate = Array.isArray(value) ? value[0] : value
   return sections.some(item => item.value === candidate) ? candidate as ConcertResource : 'tours'
 }
-function parseTourId(value: unknown): number | null {
+function parseConcertId(value: unknown): number | null {
   const candidate = Array.isArray(value) ? value[0] : value
   const parsed = typeof candidate === 'string' && /^\d+$/.test(candidate) ? Number(candidate) : NaN
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 4294967295 ? parsed : null
 }
 function beforeUnload(event: BeforeUnloadEvent) { if (!dirty.value) return; event.preventDefault(); event.returnValue = '' }
 </script>

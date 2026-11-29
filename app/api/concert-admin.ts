@@ -20,7 +20,7 @@ export type EventStatus = typeof EVENT_STATUSES[number]
 export type SourceType = typeof SOURCE_TYPES[number]
 export type SourceReliability = typeof SOURCE_RELIABILITIES[number]
 export type SourceRelationType = typeof SOURCE_RELATION_TYPES[number]
-export type ConcertResource = 'events' | 'tours' | 'venues' | 'songs' | 'sources'
+export type ConcertResource = 'series' | 'events' | 'tours' | 'venues' | 'songs' | 'sources'
 
 export interface ConcertPaginationDTO {
   page: number
@@ -40,7 +40,28 @@ export interface BaseConcertDTO {
   updated_at: string
 }
 
+export interface SeriesInput {
+  slug: string
+  name: string
+  name_original?: string | null
+  aliases?: string[] | null
+  description?: string | null
+}
+
+export interface SeriesDTO extends BaseConcertDTO {
+  slug: string
+  name: string
+  name_original: string | null
+  aliases: string[] | null
+  description: string | null
+  tour_count: number
+}
+
+export type SeriesSummaryDTO = Pick<SeriesDTO, 'id' | 'name'>
+
 export interface TourDTO extends BaseConcertDTO {
+  series_id: number | null
+  series: SeriesSummaryDTO | null
   slug: string
   name: string
   name_original: string | null
@@ -55,6 +76,7 @@ export interface TourDTO extends BaseConcertDTO {
 }
 
 export interface TourInput {
+  series_id?: number | null
   slug: string
   name: string
   name_original?: string | null
@@ -240,7 +262,8 @@ export interface ListQuery {
   [key: string]: string | number | undefined
 }
 
-export type PublicTourDTO = Pick<TourDTO, 'id' | 'slug' | 'name' | 'organizer' | 'start_date' | 'end_date' | 'status' | 'confidence' | 'event_count'>
+export type PublicSeriesDTO = Omit<SeriesDTO, 'created_at' | 'updated_at'>
+export type PublicTourDTO = Pick<TourDTO, 'id' | 'slug' | 'name' | 'organizer' | 'start_date' | 'end_date' | 'status' | 'confidence' | 'event_count' | 'series'>
 export type PublicVenueDTO = Pick<VenueDTO, 'id' | 'slug' | 'name' | 'city' | 'prefecture' | 'timezone'>
 export type PublicSongDTO = Pick<SongDTO, 'id' | 'slug' | 'title' | 'singer' | 'producer' | 'status'>
 export type PublicSourceDTO = Pick<SourceDTO, 'id' | 'url' | 'title' | 'publisher' | 'source_type' | 'reliability'>
@@ -290,6 +313,12 @@ export const useConcertAdminApi = () => {
 
   const base = '/admin/concerts'
   const concertAdminApi = {
+    listSeries: (query: ListQuery = {}) => get<ConcertPageDTO<SeriesDTO>>(base + '/series', query),
+    getSeries: (id: number) => get<SeriesDTO>(base + '/series/' + encodeId(id)),
+    createSeries: (input: SeriesInput) => post<SeriesDTO>(base + '/series', input),
+    updateSeries: (id: number, input: Partial<SeriesInput>) => patch<SeriesDTO>(base + '/series/' + encodeId(id), input),
+    deleteSeries: (id: number) => remove(base + '/series/' + encodeId(id)),
+
     listTours: (query: ListQuery = {}) => get<ConcertPageDTO<TourDTO>>(`${base}/tours`, query),
     getTour: (id: number) => get<TourDTO>(`${base}/tours/${encodeId(id)}`),
     createTour: (input: TourInput) => post<TourDTO>(`${base}/tours`, input),
@@ -336,6 +365,8 @@ export const useConcertReadApi = () => {
   const get = async <T>(path: string, query?: ListQuery) => unwrap(await $api<T | Envelope<T>>('/concerts/' + path, { query }))
 
   return {
+    listSeries: (query: ListQuery) => get<ConcertPageDTO<PublicSeriesDTO>>('series', query),
+    getSeries: (id: number) => get<PublicSeriesDTO>('series/' + encodeId(id)),
     listTours: (query: ListQuery) => get<ConcertPageDTO<PublicTourDTO>>('tours', query),
     getTour: (id: number) => get<Pick<TourDTO, 'name'>>('tours/' + encodeId(id)),
     listEvents: (query: ListQuery) => get<ConcertPageDTO<PublicEventDTO>>('events', query),
