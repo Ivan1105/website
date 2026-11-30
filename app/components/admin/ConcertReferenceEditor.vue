@@ -40,6 +40,11 @@
           v-model="form.series_id" label="所属系列" :items="seriesItems" item-title="name" item-value="id"
           :loading="seriesLoading" clearable no-filter hint="输入名称搜索系列" @update:search="loadSeriesOptions"
         />
+        <v-autocomplete
+          v-model="form.theme_song_id" label="主题曲" :items="themeSongItems" item-title="title" item-value="id"
+          :loading="themeSongLoading || selectedThemeSongLoading" clearable no-filter hint="输入歌曲名称搜索"
+          @update:search="loadThemeSongOptions"
+        />
         <v-text-field v-model.trim="form.organizer" label="主办方" />
         <div class="form-grid">
           <v-text-field v-model="form.start_date" label="开始日期" type="date" />
@@ -174,7 +179,7 @@ interface EditableTourSource extends Omit<TourSourceInput, 'source_id'> { key: s
 type SourceOption = SourceDTO & { display_title: string }
 
 interface ReferenceFormState {
-  series_id: number | null; description: string; cover_path: string | null
+  series_id: number | null; theme_song_id: number | null; description: string; cover_path: string | null
   slug: string; name: string; name_original: string; aliases: string[]; organizer: string
   start_date: string; end_date: string; status: string; confidence: string; notes: string
   city: string; prefecture: string; country_code: string; address: string; timezone: string
@@ -218,6 +223,14 @@ const producerLoading = ref(false)
 let producerRequest = 0
 const form = reactive<ReferenceFormState>(emptyForm())
 
+const themeSongOptions = ref<Pick<SongDTO, 'id' | 'title'>[]>([])
+const themeSongLoading = ref(false)
+let themeSongRequest = 0
+const { items: themeSongItems, loading: selectedThemeSongLoading } = useConcertRelationOptions(
+  themeSongOptions, () => [form.theme_song_id], concertAdminApi.getSong,
+  (id, loading) => ({ id, title: loading ? '正在加载主题曲…' : `歌曲 #${id}` }),
+)
+
 const seriesOptions = ref<SeriesSummaryDTO[]>([])
 const seriesLoading = ref(false)
 let seriesRequest = 0
@@ -251,7 +264,7 @@ watch([form, tourSources], () => {
 
 function emptyForm(): ReferenceFormState {
   return {
-    series_id: null, description: '', cover_path: null,
+    series_id: null, theme_song_id: null, description: '', cover_path: null,
     slug: '', name: '', name_original: '', aliases: [], organizer: '', start_date: '', end_date: '',
     status: 'unknown', confidence: 'confirmed', notes: '', city: '', prefecture: '', country_code: '',
     address: '', timezone: 'Asia/Tokyo', latitude: null, longitude: null, official_url: '', title: '',
@@ -276,6 +289,9 @@ async function reset() {
   ++seriesRequest
   seriesLoading.value = false
   seriesOptions.value = currentTour.value?.series ? [currentTour.value.series] : []
+  ++themeSongRequest
+  themeSongLoading.value = false
+  themeSongOptions.value = currentTour.value?.theme_song ? [currentTour.value.theme_song] : []
   relationsLoading.value = false
   relationsLoadFailed.value = false
   if (record) {
@@ -297,6 +313,7 @@ async function reset() {
   if (props.resource === 'songs') void loadProducerOptions()
   if (props.resource === 'tours') {
     void loadSeriesOptions()
+    void loadThemeSongOptions()
     await loadSourceOptions()
     if (currentTour.value) await loadTourSources(currentTour.value.id, version)
     if (version === resetVersion) markClean()
@@ -340,6 +357,7 @@ async function save() {
     } else if (props.resource === 'tours') {
       const input = {
         series_id: form.series_id ?? null,
+        theme_song_id: form.theme_song_id ?? null,
         slug: form.slug.trim(), name: form.name.trim(), name_original: toNullable(form.name_original),
         aliases: normalizedAliases(), organizer: toNullable(form.organizer), start_date: form.start_date || null,
         end_date: form.end_date || null, status: form.status as TourDTO['status'],
@@ -413,6 +431,23 @@ async function loadSeriesOptions(search = '') {
     if (version === seriesRequest) error.value = isApiError(caught) ? caught.message : '暂时无法搜索系列。'
   } finally {
     if (version === seriesRequest) seriesLoading.value = false
+  }
+}
+
+async function loadThemeSongOptions(search: string | null = '') {
+  if (props.resource !== 'tours') return
+  const version = ++themeSongRequest
+  themeSongLoading.value = true
+  try {
+    const result = await concertAdminApi.listSongs({ q: search?.trim() || undefined })
+    if (version !== themeSongRequest) return
+    const selected = themeSongOptions.value.find(item => item.id === form.theme_song_id)
+    themeSongOptions.value = selected && !result.items.some(item => item.id === selected.id)
+      ? [selected, ...result.items] : result.items
+  } catch (caught) {
+    if (version === themeSongRequest) error.value = isApiError(caught) ? caught.message : '暂时无法搜索歌曲。'
+  } finally {
+    if (version === themeSongRequest) themeSongLoading.value = false
   }
 }
 

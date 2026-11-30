@@ -156,6 +156,7 @@
                       <span v-if="section === 'songs' && 'producer' in item && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
                       <span v-if="!('event_name' in item)">{{ itemSlug(item) }}</span>
                       <span v-if="isTour(item) && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
+                      <span v-if="isTour(item) && item.theme_song">主题曲 · {{ item.theme_song.title }}</span>
                     </div>
                     <v-chip
                       v-if="isTour(item) || isEvent(item)" class="primary-cell-status"

@@ -62,6 +62,8 @@ export type SeriesSummaryDTO = Pick<SeriesDTO, 'id' | 'name'>
 export interface TourDTO extends BaseConcertDTO {
   series_id: number | null
   series: SeriesSummaryDTO | null
+  theme_song_id: number | null
+  theme_song: Pick<SongDTO, 'id' | 'title'> | null
   slug: string
   name: string
   name_original: string | null
@@ -77,6 +79,7 @@ export interface TourDTO extends BaseConcertDTO {
 
 export interface TourInput {
   series_id?: number | null
+  theme_song_id?: number | null
   slug: string
   name: string
   name_original?: string | null
@@ -290,7 +293,7 @@ export interface ListQuery {
 }
 
 export type PublicSeriesDTO = Omit<SeriesDTO, 'created_at' | 'updated_at'>
-export type PublicTourDTO = Pick<TourDTO, 'id' | 'slug' | 'name' | 'aliases' | 'organizer' | 'start_date' | 'end_date' | 'status' | 'confidence' | 'event_count' | 'series'>
+export type PublicTourDTO = Pick<TourDTO, 'id' | 'slug' | 'name' | 'aliases' | 'organizer' | 'start_date' | 'end_date' | 'status' | 'confidence' | 'event_count' | 'series' | 'theme_song_id' | 'theme_song'>
 export type PublicVenueDTO = Pick<VenueDTO, 'id' | 'slug' | 'name' | 'city' | 'prefecture' | 'timezone'>
 export type PublicSongDTO = Pick<SongDTO, 'id' | 'slug' | 'title' | 'aliases' | 'singer' | 'producer'>
 export type PublicSourceDTO = Pick<SourceDTO, 'id' | 'url' | 'title' | 'publisher' | 'source_type' | 'reliability'>
@@ -400,7 +403,7 @@ export const useConcertReadApi = () => {
     listSeries: (query: ListQuery) => get<ConcertPageDTO<PublicSeriesDTO>>('series', query),
     getSeries: (id: number) => get<PublicSeriesDTO>('series/' + encodeId(id)),
     listTours: (query: ListQuery) => get<ConcertPageDTO<PublicTourDTO>>('tours', query),
-    getTour: (id: number) => get<Pick<TourDTO, 'name'>>('tours/' + encodeId(id)),
+    getTour: (id: number) => get<Pick<TourDTO, 'name' | 'theme_song_id' | 'theme_song'>>('tours/' + encodeId(id)),
     listMedia: (query: ListQuery) => get<ConcertPageDTO<ConcertMediaDTO>>('media', query),
     listEvents: (query: ListQuery) => get<ConcertPageDTO<PublicEventDTO>>('events', query),
     getSetlist: (id: number) => get<PublicSetlistItemDTO[]>('events/' + encodeId(id) + '/setlist'),
