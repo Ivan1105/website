@@ -232,7 +232,32 @@
     </v-navigation-drawer>
 
     <v-navigation-drawer v-model="setlistDrawerOpen" location="right" temporary :width="mobile ? '100%' : 560" class="setlist-drawer">
-      <header class="setlist-drawer-header"><div><p class="eyebrow">SETLIST / 歌单</p><h2>{{ setlistEvent ? primaryText(setlistEvent) : '场次歌单' }}</h2><p v-if="setlistEvent" class="muted">{{ secondaryText(setlistEvent) }}</p><div class="setlist-controls"><span v-if="setlistEvent" class="muted">含葱量：{{ setlistEvent.miku_percent !== null ? `${setlistEvent.miku_percent}%` : '—' }}<span v-if="!setlistLoading && !setlistError">（{{ mikuSoloItems.length }}/{{ setlistItems.length }}）</span></span><v-switch v-model="mikuOnly" label="一键去渍" color="primary" density="compact" hide-details /></div></div><v-btn icon="mdi-close" variant="text" aria-label="关闭歌单" @click="closeSetlist" /></header>
+      <header class="setlist-drawer-header">
+        <div>
+          <p class="eyebrow">SETLIST / 歌单</p>
+          <div class="setlist-heading">
+            <h2>{{ setlistEvent ? primaryText(setlistEvent) : '场次歌单' }}</h2>
+            <v-btn
+              icon="mdi-content-copy"
+              variant="text"
+              color="secondary"
+              size="small"
+              aria-label="复制歌单"
+              title="复制歌单"
+              :disabled="setlistLoading || !!setlistError || !visibleSetlistItems.length"
+              @click="copySetlist"
+            />
+          </div>
+          <p v-if="setlistEvent" class="muted">{{ secondaryText(setlistEvent) }}</p>
+          <div class="setlist-controls">
+            <span v-if="setlistEvent" class="muted">
+              含葱量：{{ setlistEvent.miku_percent !== null ? `${setlistEvent.miku_percent}%` : '—' }}<span v-if="!setlistLoading && !setlistError">（{{ mikuSoloItems.length }}/{{ setlistItems.length }}）</span>
+            </span>
+            <v-switch v-model="mikuOnly" label="一键去渍" color="primary" density="compact" hide-details />
+          </div>
+        </div>
+        <v-btn icon="mdi-close" variant="text" aria-label="关闭歌单" @click="closeSetlist" />
+      </header>
       <v-alert v-if="setlistError" type="error" variant="tonal" density="comfortable" class="setlist-alert">{{ setlistError }}<template #append><v-btn variant="text" size="small" @click="setlistEvent && loadSetlist(setlistEvent)">重试</v-btn></template></v-alert>
       <div v-if="setlistLoading" class="setlist-state" aria-live="polite"><v-progress-circular indeterminate color="primary" size="30" width="3" /><span>正在加载歌单…</span></div>
       <div v-else-if="!setlistError && !setlistItems.length" class="setlist-state"><v-icon icon="mdi-music-note-off-outline" size="34" /><span>该场次尚未维护歌单。</span></div>
@@ -565,6 +590,25 @@ async function loadSetlist(event: PublicEventDTO) {
     if (version === setlistRequestVersion && setlistEvent.value?.id === event.id) setlistLoading.value = false
   }
 }
+async function copySetlist() {
+  const event = setlistEvent.value
+  if (!event || setlistLoading.value || setlistError.value || !visibleSetlistItems.value.length) return
+
+  const lines = visibleSetlistItems.value.map((item) => {
+    const title = item.song?.title ?? `歌曲 #${item.song_id ?? '未知'}`
+    const singer = item.song?.singer?.trim() || '歌手未设置'
+    return `${item.position}. ${title} / ${singer}`
+  })
+  const text = [primaryText(event), [formatDate(event.local_date), event.city].filter(Boolean).join('·'), ...lines].join('\n')
+  try {
+    await navigator.clipboard.writeText(text)
+    successMessage.value = '歌单已复制'
+    successOpen.value = true
+  } catch {
+    appStore.setNotice('无法复制歌单，请检查浏览器剪贴板权限后重试。')
+  }
+}
+
 function closeSetlist() { ++setlistRequestVersion; setlistLoading.value = false; setlistDrawerOpen.value = false; setlistEvent.value = null; setlistItems.value = []; setlistError.value = null }
 function setlistVocalistColors(item: ViewSetlistItem): VocalistColor[] {
   if (!item.song?.singer?.trim()) return ['other']
@@ -878,6 +922,8 @@ function beforeUnload(event: BeforeUnloadEvent) { if (!dirty.value) return; even
 .setlist-drawer.v-navigation-drawer { transition: transform 240ms cubic-bezier(.4, 0, .2, 1) !important; }
 .setlist-drawer-header { padding: 24px 26px 18px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--site-border); }
 .setlist-drawer-header > div { flex: 1; min-width: 0; }
+.setlist-heading { display: flex; align-items: center; gap: 4px; }
+.setlist-heading .v-btn { flex: none; }
 .setlist-controls { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .setlist-controls :deep(.v-input) { flex: 0 0 auto; }
 .setlist-drawer-header h2 { margin: 6px 0; font-size: 1.35rem; }
