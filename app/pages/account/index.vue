@@ -231,6 +231,15 @@
           <div class="account-actions">
             <div class="account-action-buttons">
               <v-btn
+                to="/account/bookmarks"
+                variant="tonal"
+                color="secondary"
+                size="large"
+                prepend-icon="mdi-bookmark-outline"
+              >
+                个人书签
+              </v-btn>
+              <v-btn
                 v-if="appStore.userInfo?.role === 'admin'"
                 to="/admin"
                 color="primary"
