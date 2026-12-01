@@ -2,7 +2,10 @@
   <div class="site-container calendar-page">
     <header class="calendar-heading">
       <div><p class="eyebrow">CALENDAR / 日历</p><h1>把重要的日子记下来<span>.</span></h1><p class="muted">生日、演出，还有每一个值得期待的时刻。</p></div>
-      <v-btn v-if="canManage" color="primary" prepend-icon="mdi-plus" @click="createEvent">新增事件</v-btn>
+      <div v-if="canManage" class="calendar-heading-actions">
+        <v-btn color="primary" variant="tonal" prepend-icon="mdi-sync" :loading="syncing" :disabled="syncing" @click="syncEvents">同步</v-btn>
+        <v-btn color="primary" prepend-icon="mdi-plus" @click="createEvent">新增事件</v-btn>
+      </div>
     </header>
 
     <v-card v-if="authLoading" class="state-card" role="status"><v-progress-circular indeterminate color="primary" /><p>正在加载账户信息…</p></v-card>
@@ -230,6 +233,20 @@ const deleteError = ref('')
 const notice = ref('')
 const noticeOpen = ref(false)
 function announce(message: string) { notice.value = message; noticeOpen.value = true }
+const syncing = ref(false)
+async function syncEvents() {
+  if (!canManage.value || syncing.value) return
+  syncing.value = true
+  try {
+    const result = await api.sync()
+    announce(`同步完成，生日 ${result.birthday_updated} 条，演出 ${result.concert_updated} 条。`)
+    await loadEvents()
+  } catch (error) {
+    announce(error instanceof Error ? `同步失败，${error.message}` : '同步失败，请重试。')
+  } finally {
+    syncing.value = false
+  }
+}
 async function onSaved() { editorOpen.value = false; detailOpen.value = false; announce('事件已保存'); await loadEvents() }
 async function changeStatus() {
   if (!canManage.value || !detail.value || detail.value.user_id !== null || detail.value.concert_event_id !== null || mutating.value) return
@@ -256,6 +273,7 @@ onBeforeUnmount(() => { requestVersion++; detailVersion++ })
 <style scoped>
 .calendar-page { padding-block: 44px 72px; }
 .calendar-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 32px; }
+.calendar-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .calendar-heading h1 { font-size: clamp(1.6rem, 3vw, 2.5rem); letter-spacing: -.045em; margin: 8px 0; }
 .calendar-heading h1 span { color: #39c5bb; }
 .calendar-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
