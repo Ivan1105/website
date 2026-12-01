@@ -38,6 +38,10 @@
             </v-autocomplete>
             <v-select v-model="row.platform" label="平台 *" :items="mediaPlatformItems" density="compact" :disabled="disabled" />
             <v-btn type="button" icon="mdi-delete-outline" variant="text" color="error" aria-label="移除媒体" :disabled="disabled" @click="rows.splice(index, 1)" />
+            <v-text-field
+              v-model.trim="row.resource_url" class="media-resource-link" label="资源链接" type="url" maxlength="2048"
+              density="compact" :disabled="disabled" :rules="[mediaResourceLinkRule]"
+            />
           </article>
         </template>
       </template>
@@ -58,6 +62,7 @@
 <script setup lang="ts">
 import { mediaPlatformItems, mediaSourceItems, useConcertAdminApi, type EventDTO, type TourMediaCollection, type TourMediaInput } from '@/api/concert-admin'
 import { isApiError } from '@/api/http'
+import { mediaResourceLinkRule } from '@/utils/concert-admin'
 
 type MediaRow = Omit<TourMediaInput, 'event_id' | 'source' | 'platform'> & {
   key: string
@@ -65,6 +70,7 @@ type MediaRow = Omit<TourMediaInput, 'event_id' | 'source' | 'platform'> & {
   event_id: number | null
   source: TourMediaInput['source'] | null
   platform: TourMediaInput['platform'] | null
+  resource_url: string
 }
 
 const props = defineProps<{ tourId: number | null; disabled: boolean }>()
@@ -138,7 +144,9 @@ function searchEvents(value: string, selectedId: number | null) {
 }
 
 function setRows(collection: TourMediaCollection) {
-  rows.value = collection.items.map(({ id, title, source, event_id, platform }) => ({ id, key: String(id), title, source, event_id, platform }))
+  rows.value = collection.items.map(({ id, title, source, event_id, platform, resource_url }) => ({
+    id, key: String(id), title, source, event_id, platform, resource_url: resource_url ?? '',
+  }))
   version.value = collection.version
   baseline.value = snapshot()
 }
@@ -160,7 +168,7 @@ async function load() {
 }
 
 function addMedia() {
-  rows.value.push({ key: crypto.randomUUID(), title: '', source: null, event_id: null, platform: null })
+  rows.value.push({ key: crypto.randomUUID(), title: '', source: null, event_id: null, platform: null, resource_url: '' })
 }
 
 async function save() {
@@ -173,7 +181,12 @@ async function save() {
       error.value = '请填写有效的标题、来源、场次和平台。'
       return false
     }
-    items.push({ id: row.id, title, source: row.source, event_id: row.event_id, platform: row.platform })
+    const linkValidation = mediaResourceLinkRule(row.resource_url)
+    if (linkValidation !== true) {
+      error.value = linkValidation
+      return false
+    }
+    items.push({ id: row.id, title, source: row.source, event_id: row.event_id, platform: row.platform, resource_url: row.resource_url.trim() || null })
   }
   error.value = ''
   try {
@@ -212,6 +225,8 @@ defineExpose({ save })
   align-items: start;
   gap: 8px;
 }
+
+.media-resource-link { grid-column: 1 / -1; }
 
 @media (max-width: 700px) {
   .media-row {

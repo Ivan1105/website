@@ -112,3 +112,16 @@ function zonedParts(date: Date, timezone: string): { date: string; time: string 
   const get = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? ''
   return { date: `${get('year')}-${get('month')}-${get('day')}`, time: `${get('hour')}:${get('minute')}:${get('second')}` }
 }
+export function mediaResourceLink(value: string | null | undefined) {
+  const link = value?.trim()
+  if (!link || link.length > 2048 || !/^https?:\/\/[^/\\?#\s][^\\\s]*$/i.test(link)) return undefined
+  try {
+    return new URL(link).href
+  } catch {
+    return undefined
+  }
+}
+
+export function mediaResourceLinkRule(value: string | null | undefined) {
+  return !value?.trim() || Boolean(mediaResourceLink(value)) || '请输入完整的 HTTP 或 HTTPS 资源链接，最长 2048 字符。'
+}

@@ -21,6 +21,7 @@
         <v-select v-model="source" label="来源 *" :items="mediaSourceItems" :rules="[requiredOption]" />
         <v-select v-model="platform" label="平台 *" :items="mediaPlatformItems" :rules="[requiredOption]" />
       </div>
+      <v-text-field v-model.trim="resourceUrl" label="资源链接" type="url" maxlength="2048" :rules="[mediaResourceLinkRule]" />
       <footer class="d-flex justify-end ga-2">
         <v-btn type="button" variant="text" :disabled="saving" @click="emit('cancel')">取消</v-btn>
         <v-btn type="submit" color="primary" :loading="saving">保存</v-btn>
@@ -33,6 +34,7 @@
 import ConcertMediaRelationPicker from '@/components/ConcertMediaRelationPicker.vue'
 import { mediaPlatformItems, mediaSourceItems, useConcertAdminApi, type ConcertMediaDTO, type TourMediaInput } from '@/api/concert-admin'
 import { isApiError } from '@/api/http'
+import { mediaResourceLinkRule } from '@/utils/concert-admin'
 
 const props = defineProps<{ record: ConcertMediaDTO | null }>()
 const emit = defineEmits<{ saved: []; cancel: []; 'dirty-change': [boolean] }>()
@@ -42,15 +44,16 @@ const tourId = ref(props.record?.tour_id ?? null)
 const eventId = ref(props.record?.event_id ?? null)
 const source = ref<TourMediaInput['source'] | null>(props.record?.source ?? null)
 const platform = ref<TourMediaInput['platform'] | null>(props.record?.platform ?? null)
+const resourceUrl = ref(props.record?.resource_url ?? '')
 const error = ref('')
 const saving = ref(false)
 const initialEvent = ref(props.record ? {
   id: props.record.event_id,
   label: [props.record.event_name, props.record.event_date].filter(Boolean).join(' · '),
 } : undefined)
-const snapshot = () => JSON.stringify([title.value, tourId.value, eventId.value, source.value, platform.value])
+const snapshot = () => JSON.stringify([title.value, tourId.value, eventId.value, source.value, platform.value, resourceUrl.value])
 const baseline = snapshot()
-watch([title, tourId, eventId, source, platform], () => emit('dirty-change', snapshot() !== baseline))
+watch([title, tourId, eventId, source, platform, resourceUrl], () => emit('dirty-change', snapshot() !== baseline))
 
 const requiredTitle = (value: string) => Boolean(value?.trim()) || '请填写标题'
 const requiredOption = (value: string | null) => Boolean(value) || '请选择一项'
@@ -64,7 +67,15 @@ function selectTour(id: number | null) {
 
 async function save() {
   if (saving.value || !title.value.trim() || !tourId.value || !eventId.value || !source.value || !platform.value) return
-  const input = { title: title.value.trim(), tour_id: tourId.value, event_id: eventId.value, source: source.value, platform: platform.value }
+  const linkValidation = mediaResourceLinkRule(resourceUrl.value)
+  if (linkValidation !== true) {
+    error.value = linkValidation
+    return
+  }
+  const input = {
+    title: title.value.trim(), tour_id: tourId.value, event_id: eventId.value, source: source.value, platform: platform.value,
+    resource_url: resourceUrl.value.trim() || null,
+  }
   error.value = ''
   saving.value = true
   try {

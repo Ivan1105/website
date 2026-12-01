@@ -224,6 +224,7 @@ export interface TourMediaInput {
   source: 'BD' | 'TV'
   event_id: number
   platform: 'emby' | 'bilibili'
+  resource_url?: string | null
 }
 
 export const mediaSourceItems = ['BD', 'TV'] as const
@@ -233,6 +234,7 @@ export const mediaPlatformItems = Object.entries(mediaPlatformLabels).map(([valu
 export interface TourMediaDTO extends TourMediaInput {
   id: number
   tour_id: number
+  resource_url: string | null
 }
 
 export interface ConcertMediaDTO extends TourMediaDTO {

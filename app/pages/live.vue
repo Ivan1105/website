@@ -37,22 +37,15 @@
           <template #append><v-btn variant="text" size="small" @click="clearEventFilters">查看全部场次</v-btn></template>
         </v-alert>
 
-        <div v-if="section !== 'series'" class="knowledge-toolbar" :class="{ 'media-toolbar': section === 'media' }">
+        <div v-if="section !== 'series'" class="knowledge-toolbar" :class="{ 'knowledge-toolbar--filtered': filterItems.length }">
           <v-text-field
             v-model.trim="search" label="搜索" prepend-inner-icon="mdi-magnify" hide-details clearable
-            :placeholder="currentConfig.searchPlaceholder" @keyup.enter="applyFilters" @click:clear="clearSearch"
+            :placeholder="currentConfig.searchPlaceholder" @click:clear="search = ''" @keydown.enter="handleSearchEnter"
           />
           <v-select
             v-if="filterItems.length" v-model="filter" class="knowledge-filter" :items="filterItems" label="筛选" hide-details clearable
-            @update:model-value="applyFilters"
           />
-          <template v-if="section === 'media'">
-            <ConcertMediaRelationPicker v-model="mediaTourId" kind="tour" class="knowledge-filter" label="巡演" hide-details @update:model-value="applyFilters" />
-            <v-select v-model="mediaSource" class="knowledge-filter" :items="mediaSourceItems" label="来源" hide-details clearable @update:model-value="applyFilters" />
-            <v-select v-model="mediaPlatform" class="knowledge-filter" :items="mediaPlatformItems" label="平台" hide-details clearable @update:model-value="applyFilters" />
-          </template>
-          <v-btn variant="outlined" color="secondary" prepend-icon="mdi-filter-check-outline" :loading="loading" @click="applyFilters">应用</v-btn>
-          <v-btn icon="mdi-refresh" variant="text" :loading="loading" aria-label="刷新列表" @click="loadItems(pagination.page)" />
+          <v-btn icon="mdi-refresh" variant="text" :loading="loading" aria-label="刷新列表" @click="submitSearch(false)" />
         </div>
 
         <v-progress-linear v-if="loading && items.length" indeterminate color="primary" height="3" />
@@ -103,7 +96,7 @@
 
         <div v-else-if="section !== 'series' && !items.length && !error" class="knowledge-state">
           <span class="knowledge-state-icon"><v-icon :icon="currentConfig.icon" size="30" /></span>
-          <div><h2>{{ selectedSongId && !search && !filter && !selectedTourId ? '暂无场次收录这首歌曲' : '暂无' + currentConfig.label }}</h2><p v-if="canMaintain && !selectedSongId" class="muted">可以从右上角新增资料。</p></div>
+          <div><h2>{{ selectedSongId && !submittedSearch && !submittedFilter && !selectedTourId ? '暂无场次收录这首歌曲' : '暂无' + currentConfig.label }}</h2><p v-if="canMaintain && !selectedSongId" class="muted">可以从右上角新增资料。</p></div>
         </div>
 
         <div v-else-if="section !== 'series'" class="knowledge-table-wrap" :aria-busy="loading">
@@ -113,7 +106,7 @@
                 <th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th>
                 <th>{{ currentConfig.primaryColumn }}</th>
                 <th>{{ currentConfig.secondaryColumn }}</th>
-                <template v-if="section === 'media'"><th>场次</th><th>来源</th><th>平台</th></template>
+                <template v-if="section === 'media'"><th>场次</th><th>来源</th><th>平台</th><th>资源链接</th></template>
                 <th v-if="section === 'songs'">P主</th>
                 <template v-if="section === 'tours'">
                   <th>主办方</th>
@@ -182,6 +175,10 @@
                   <td>{{ [item.event_name, item.event_date].filter(Boolean).join(' · ') }}</td>
                   <td>{{ item.source }}</td>
                   <td>{{ mediaPlatformLabels[item.platform] }}</td>
+                  <td>
+                    <a v-if="mediaResourceLink(item.resource_url)" :href="mediaResourceLink(item.resource_url)" target="_blank" rel="noopener noreferrer">打开资源</a>
+                    <span v-else>—</span>
+                  </td>
                 </template>
                 <td v-else>{{ secondaryText(item) }}</td>
                 <td v-if="section === 'events'">{{ isEvent(item) && item.miku_percent !== null ? `${item.miku_percent}%（${item.miku_solo_count}/${item.setlist_count}）` : '—' }}</td>
@@ -292,7 +289,6 @@ import { useDisplay } from 'vuetify'
 import ConcertEventEditor from '@/components/admin/ConcertEventEditor.vue'
 import ConcertReferenceEditor from '@/components/admin/ConcertReferenceEditor.vue'
 import ConcertMediaEditor from '@/components/admin/ConcertMediaEditor.vue'
-import ConcertMediaRelationPicker from '@/components/ConcertMediaRelationPicker.vue'
 import {
   EVENT_STATUSES, EVENT_TYPES, SOURCE_RELIABILITIES, SOURCE_TYPES, TOUR_STATUSES,
   isApiError, useConcertAdminApi,
@@ -300,13 +296,13 @@ import {
   type SongDTO, type SourceDTO, type TourDTO, type VenueDTO,
 } from '@/api'
 import {
-  mediaPlatformItems, mediaPlatformLabels, mediaSourceItems, useConcertReadApi,
+  mediaPlatformLabels, useConcertReadApi,
   type ConcertMediaDTO,
   type PublicSeriesDTO, type SeriesDTO, type PublicEventDTO, type PublicSetlistItemDTO, type PublicSongDTO, type PublicSourceDTO, type PublicTourDTO, type PublicVenueDTO,
 } from '@/api/concert-admin'
 import { useAppStore } from '@/stores/app'
 import {
-  enumItems, eventStatusLabels, eventTypeLabels, formatDate,
+  enumItems, eventStatusLabels, eventTypeLabels, formatDate, mediaResourceLink,
   sourceReliabilityLabels, sourceTypeLabels, tourStatusLabels,
 } from '@/utils/concert-admin'
 
@@ -374,9 +370,8 @@ const seriesCards = computed(() => items.value.filter(item => 'tour_count' in it
 const pagination = ref<ConcertPaginationDTO>({ page: 0, page_size: PAGE_SIZE, total: 0, has_more: false })
 const search = ref('')
 const filter = ref<string | null>(null)
-const mediaTourId = ref<number | null>(null)
-const mediaSource = ref<ConcertMediaDTO['source'] | null>(null)
-const mediaPlatform = ref<ConcertMediaDTO['platform'] | null>(null)
+const submittedSearch = ref('')
+const submittedFilter = ref<string | null>(null)
 const mikuSort = ref<'asc' | 'desc' | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
@@ -443,7 +438,10 @@ onBeforeUnmount(() => {
   }
 })
 
-const listStates = new Map<string, { search: string; filter: string | null; page: number; mikuSort: typeof mikuSort.value }>()
+const listStates = new Map<string, {
+  search: string; filter: string | null; submittedSearch: string; submittedFilter: string | null;
+  page: number; mikuSort: typeof mikuSort.value;
+}>()
 const sectionParents = new Map<ConcertResource, SeriesFilter | null>()
 const listStateKey = (resource: ConcertResource, parentId: SeriesFilter | null, songId: number | null) =>
   [resource, parentId, songId].join(':')
@@ -479,7 +477,8 @@ watch(() => [route.query.section, route.query.tour_id, route.query.series_id, ro
   if (nextSection === section.value && nextTourId === selectedTourId.value && nextSeriesId === selectedSeriesId.value && nextSongId === selectedSongId.value) return
   const currentParentId = selectedTourId.value ?? selectedSeriesId.value
   listStates.set(listStateKey(section.value, currentParentId, selectedSongId.value), {
-    search: search.value, filter: filter.value, page: pagination.value.page, mikuSort: mikuSort.value,
+    search: search.value, filter: filter.value, submittedSearch: submittedSearch.value, submittedFilter: submittedFilter.value,
+    page: pagination.value.page, mikuSort: mikuSort.value,
   })
   sectionParents.set(section.value, currentParentId)
   if (section.value === 'events') lastEventSongId = selectedSongId.value
@@ -494,6 +493,8 @@ watch(() => [route.query.section, route.query.tour_id, route.query.series_id, ro
   unassignedTourCount.value = null
   search.value = saved?.search ?? ''
   filter.value = saved?.filter ?? null
+  submittedSearch.value = saved?.submittedSearch ?? ''
+  submittedFilter.value = saved?.submittedFilter ?? null
   mikuSort.value = saved?.mikuSort ?? null
   pagination.value = { page: saved?.page ?? 0, page_size: PAGE_SIZE, total: 0, has_more: false }
   items.value = []
@@ -524,14 +525,14 @@ async function loadItems(page: number) {
   loading.value = true
   error.value = null
   try {
-    const query: Record<string, string | number | undefined> = { page, page_size: PAGE_SIZE, q: search.value || undefined }
+    const query: Record<string, string | number | undefined> = { page, page_size: PAGE_SIZE, q: submittedSearch.value || undefined }
     if (section.value === 'events' && selectedTourId.value) query.tour_id = selectedTourId.value
     if (section.value === 'events' && selectedSongId.value) query.song_id = selectedSongId.value
     if (section.value === 'events' && mikuSort.value) query.miku_sort = mikuSort.value
     if (section.value === 'tours' && selectedSeriesId.value) query.series_id = selectedSeriesId.value
-    if (filter.value) {
-      if (section.value === 'sources') query.source_type = filter.value
-      else query.status = filter.value
+    if (submittedFilter.value) {
+      if (section.value === 'sources') query.source_type = submittedFilter.value
+      else query.status = submittedFilter.value
     }
     const api = browseApi.value
     if (section.value === 'series') {
@@ -545,9 +546,7 @@ async function loadItems(page: number) {
       unassignedTourCount.value = unassigned.pagination.total
       return
     }
-    const result = section.value === 'media' ? await concertReadApi.listMedia({
-      ...query, tour_id: mediaTourId.value ?? undefined, source: mediaSource.value ?? undefined, platform: mediaPlatform.value ?? undefined,
-    })
+    const result = section.value === 'media' ? await concertReadApi.listMedia(query)
       : section.value === 'events' ? await api.listEvents(query)
       : section.value === 'tours' ? await api.listTours(query)
         : section.value === 'venues' ? await api.listVenues(query)
@@ -568,12 +567,21 @@ async function loadItems(page: number) {
   }
 }
 
-function applyFilters() { void loadItems(0) }
+function handleSearchEnter(event: KeyboardEvent) {
+  if (event.isComposing || event.repeat) return
+  submitSearch(true)
+}
+function submitSearch(resetPage: boolean) {
+  const keyword = search.value?.trim() ?? ''
+  const changed = keyword !== submittedSearch.value || filter.value !== submittedFilter.value
+  submittedSearch.value = keyword
+  submittedFilter.value = filter.value
+  void loadItems(resetPage || changed ? 0 : pagination.value.page)
+}
 function toggleMikuSort() {
   mikuSort.value = mikuSort.value === null ? 'desc' : mikuSort.value === 'desc' ? 'asc' : null
   void loadItems(0)
 }
-function clearSearch() { search.value = ''; void loadItems(0) }
 function openCreate() { if (!canMaintain.value) return; referenceEditorVersion.value += 1; editingRecord.value = null; copyingRecord.value = null; dirty.value = false; editorOpen.value = true }
 function openEdit(item: KnowledgeRecord) { if (!canMaintain.value || !isEditableRecord(item)) return; editingRecord.value = item; copyingRecord.value = null; dirty.value = false; editorOpen.value = true }
 function openSetlist(item: PublicEventDTO) { runGuarded(() => { setlistEvent.value = item; mikuOnly.value = false; setlistItems.value = []; setlistError.value = null; setlistDrawerOpen.value = true; void loadSetlist(item) }) }
@@ -896,8 +904,8 @@ function beforeUnload(event: BeforeUnloadEvent) { if (!dirty.value) return; even
 .series-card h2 { margin: 0; font-size: 1.15rem; line-height: 1.35; overflow-wrap: anywhere; }
 .series-description { margin: 8px 0 0; color: var(--site-muted); font-size: .88rem; white-space: pre-line; overflow-wrap: anywhere; }
 .series-card-actions { display: flex; justify-content: flex-end; gap: 4px; padding: 4px 10px; border-top: 1px solid var(--site-border); }
-.knowledge-toolbar { padding: 18px 20px; display: grid; grid-template-columns: minmax(240px, 1fr) minmax(150px, 240px) auto auto; gap: 12px; align-items: center; }
-.media-toolbar { grid-template-columns: minmax(220px, 1.5fr) minmax(150px, 1fr) repeat(2, minmax(100px, .7fr)) auto auto; }
+.knowledge-toolbar { padding: 18px 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.knowledge-toolbar--filtered { grid-template-columns: minmax(0, 1fr) minmax(150px, 240px) auto; }
 .knowledge-alert { margin: 0 20px 18px; }
 .knowledge-state { min-height: 300px; padding: 44px 24px; display: flex; align-items: center; justify-content: center; text-align: left; gap: 18px; }
 .knowledge-state h2 { margin: 0 0 6px; }
@@ -946,6 +954,5 @@ function beforeUnload(event: BeforeUnloadEvent) { if (!dirty.value) return; even
 .knowledge-pagination { padding: 16px 20px; border-top: 1px solid var(--site-border); display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--site-muted); font-size: .85rem; }
 .knowledge-drawer :deep(.v-navigation-drawer__content) { overflow-y: auto; }
 .knowledge-drawer.v-navigation-drawer { transition: transform 240ms cubic-bezier(.4, 0, .2, 1) !important; }
-@media (max-width: 760px) { .knowledge-page { padding-block: 34px 64px; } .knowledge-heading { align-items: flex-start; flex-direction: column; } .knowledge-heading-actions { width: 100%; flex-direction: column-reverse; } .knowledge-heading-actions .v-btn { width: 100%; } .knowledge-toolbar { grid-template-columns: 1fr auto; } .knowledge-toolbar > :first-child { grid-column: 1 / -1; } .knowledge-pagination { align-items: flex-start; flex-direction: column; } }
-@media (max-width: 900px) { .media-toolbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; } .media-toolbar > :first-child { grid-column: 1 / -1; } }
+@media (max-width: 760px) { .knowledge-page { padding-block: 34px 64px; } .knowledge-heading { align-items: flex-start; flex-direction: column; } .knowledge-heading-actions { width: 100%; flex-direction: column-reverse; } .knowledge-heading-actions .v-btn { width: 100%; } .knowledge-toolbar--filtered { grid-template-columns: minmax(0, 1fr) auto; } .knowledge-toolbar--filtered > :first-child { grid-column: 1 / -1; } .knowledge-pagination { align-items: flex-start; flex-direction: column; } }
 </style>
