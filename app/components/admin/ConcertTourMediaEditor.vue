@@ -23,8 +23,6 @@
             <v-btn type="button" variant="text" size="small" @click="loadEvents(eventQuery)">重试</v-btn>
           </v-alert>
           <article v-for="(row, index) in rows" :key="row.key" class="media-row">
-            <v-text-field v-model.trim="row.title" label="标题 *" maxlength="255" density="compact" :disabled="disabled" />
-            <v-select v-model="row.source" label="来源 *" :items="mediaSourceItems" density="compact" :disabled="disabled" />
             <v-autocomplete
               v-model="row.event_id" label="场次 *" :items="eventItems" item-title="label" item-value="id"
               density="compact" no-filter clearable :loading="eventsLoading || selectedEventsLoading" :disabled="disabled"
@@ -36,6 +34,7 @@
                 </v-btn>
               </template>
             </v-autocomplete>
+            <v-select v-model="row.source" label="来源 *" :items="mediaSourceItems" density="compact" :disabled="disabled" />
             <v-select v-model="row.platform" label="平台 *" :items="mediaPlatformItems" density="compact" :disabled="disabled" />
             <v-btn type="button" icon="mdi-delete-outline" variant="text" color="error" aria-label="移除媒体" :disabled="disabled" @click="rows.splice(index, 1)" />
             <v-text-field
@@ -144,8 +143,8 @@ function searchEvents(value: string, selectedId: number | null) {
 }
 
 function setRows(collection: TourMediaCollection) {
-  rows.value = collection.items.map(({ id, title, source, event_id, platform, resource_url }) => ({
-    id, key: String(id), title, source, event_id, platform, resource_url: resource_url ?? '',
+  rows.value = collection.items.map(({ id, source, event_id, platform, resource_url }) => ({
+    id, key: String(id), source, event_id, platform, resource_url: resource_url ?? '',
   }))
   version.value = collection.version
   baseline.value = snapshot()
@@ -168,7 +167,7 @@ async function load() {
 }
 
 function addMedia() {
-  rows.value.push({ key: crypto.randomUUID(), title: '', source: null, event_id: null, platform: null, resource_url: '' })
+  rows.value.push({ key: crypto.randomUUID(), source: null, event_id: null, platform: null, resource_url: '' })
 }
 
 async function save() {
@@ -176,9 +175,8 @@ async function save() {
   if (loading.value || conflict.value) return false
   const items: (TourMediaInput & { id?: number })[] = []
   for (const row of rows.value) {
-    const title = row.title.trim()
-    if (!title || title.length > 255 || !row.source || row.event_id === null || !row.platform) {
-      error.value = '请填写有效的标题、来源、场次和平台。'
+    if (!row.source || row.event_id === null || !row.platform) {
+      error.value = '请选择场次、来源和平台。'
       return false
     }
     const linkValidation = mediaResourceLinkRule(row.resource_url)
@@ -186,7 +184,7 @@ async function save() {
       error.value = linkValidation
       return false
     }
-    items.push({ id: row.id, title, source: row.source, event_id: row.event_id, platform: row.platform, resource_url: row.resource_url.trim() || null })
+    items.push({ id: row.id, source: row.source, event_id: row.event_id, platform: row.platform, resource_url: row.resource_url.trim() || null })
   }
   error.value = ''
   try {
@@ -221,7 +219,7 @@ defineExpose({ save })
 
 .media-row {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
   align-items: start;
   gap: 8px;
 }

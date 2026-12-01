@@ -220,7 +220,6 @@ export interface EventInput {
 }
 
 export interface TourMediaInput {
-  title: string
   source: 'BD' | 'TV'
   event_id: number
   platform: 'emby' | 'bilibili'

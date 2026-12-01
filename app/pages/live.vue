@@ -106,7 +106,7 @@
                 <th v-if="section === 'songs'" class="vocalist-column"><span class="sr-only">歌手颜色</span></th>
                 <th>{{ currentConfig.primaryColumn }}</th>
                 <th>{{ currentConfig.secondaryColumn }}</th>
-                <template v-if="section === 'media'"><th>场次</th><th>来源</th><th>平台</th><th>资源链接</th></template>
+                <template v-if="section === 'media'"><th>来源</th><th>平台</th><th>资源链接</th></template>
                 <th v-if="section === 'songs'">P主</th>
                 <template v-if="section === 'tours'">
                   <th>主办方</th>
@@ -147,7 +147,8 @@
                       <button v-else-if="isEvent(item)" type="button" class="event-name-link" @click="openSetlist(item)">{{ primaryText(item) }}</button>
                       <strong v-else>{{ primaryText(item) }}</strong>
                       <span v-if="section === 'songs' && 'producer' in item && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
-                      <span v-if="!('event_name' in item)">{{ itemSlug(item) }}</span>
+                      <span v-if="'event_name' in item">{{ item.event_date }}</span>
+                      <span v-else>{{ itemSlug(item) }}</span>
                       <span v-if="isTour(item) && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
                       <span v-if="isTour(item) && item.theme_song">主题曲 · {{ item.theme_song.title }}</span>
                     </div>
@@ -172,7 +173,6 @@
                 </template>
                 <template v-else-if="'event_name' in item">
                   <td>{{ item.tour_name }}</td>
-                  <td>{{ [item.event_name, item.event_date].filter(Boolean).join(' · ') }}</td>
                   <td>{{ item.source }}</td>
                   <td>{{ mediaPlatformLabels[item.platform] }}</td>
                   <td>
@@ -265,7 +265,7 @@
     <v-dialog v-if="canMaintain" v-model="deleteOpen" max-width="520" :persistent="deleting">
       <v-card title="确认删除">
         <v-card-text>
-          <p>确定删除 <strong>{{ deletingItem ? primaryText(deletingItem) : '' }}</strong> 吗？</p>
+          <p>确定删除 <strong>{{ deletingItem ? deletionLabel(deletingItem) : '' }}</strong> 吗？</p>
           <p v-if="section !== 'media'" class="muted">若该记录仍被其他资料引用，后端将拒绝删除。</p>
           <v-alert v-if="deleteError" type="error" variant="tonal" density="compact" class="mt-4">{{ deleteError }}</v-alert>
         </v-card-text>
@@ -339,7 +339,7 @@ const sections: SectionConfig[] = [
   { value: 'series', label: '系列', singular: '系列', icon: 'mdi-layers-outline', primaryColumn: '系列', secondaryColumn: '巡演数量 / 简介', searchPlaceholder: '搜索系列名称、原文名称或 slug' },
   { value: 'tours', label: '巡演', singular: '巡演', icon: 'mdi-map-marker-path', primaryColumn: '巡演', secondaryColumn: '日期', searchPlaceholder: '搜索巡演名称、别名、主办方或 slug' },
   { value: 'events', label: '演出场次', singular: '场次', icon: 'mdi-calendar-star-outline', primaryColumn: '场次', secondaryColumn: '日期', searchPlaceholder: '搜索场次名称、城市或 slug' },
-  { value: 'media', label: '媒体', singular: '媒体', icon: 'mdi-play-box-multiple-outline', primaryColumn: '标题', secondaryColumn: '巡演', searchPlaceholder: '搜索媒体标题、巡演或场次' },
+  { value: 'media', label: '媒体', singular: '媒体', icon: 'mdi-play-box-multiple-outline', primaryColumn: '场次', secondaryColumn: '巡演', searchPlaceholder: '搜索巡演或场次名称' },
   { value: 'venues', label: '场地', singular: '场地', icon: 'mdi-stadium-outline', primaryColumn: '场地', secondaryColumn: '位置 / 时区', searchPlaceholder: '搜索场地、城市或 slug' },
   { value: 'songs', label: '歌曲', singular: '歌曲', icon: 'mdi-music-note-outline', primaryColumn: '歌曲', secondaryColumn: '歌手', searchPlaceholder: '搜索歌名、歌手、P主或 slug' },
   { value: 'sources', label: '资料来源', singular: '来源', icon: 'mdi-link-variant', primaryColumn: '来源', secondaryColumn: '发布方 / URL', searchPlaceholder: '搜索标题、发布方或 URL' },
@@ -795,8 +795,13 @@ async function confirmDelete() {
 
 function isEditableRecord(item: KnowledgeRecord): item is EditableRecord { return 'created_at' in item || 'event_name' in item }
 
+function deletionLabel(item: KnowledgeRecord): string {
+  if ('event_name' in item) return `${item.event_name} · ${item.source} · ${mediaPlatformLabels[item.platform]}`
+  return primaryText(item)
+}
+
 function primaryText(item: KnowledgeRecord): string {
-  if ('event_name' in item) return item.title
+  if ('event_name' in item) return item.event_name
   if ('official_name' in item) return item.official_name
   if ('name' in item) return item.name
   if ('producer' in item) return item.title

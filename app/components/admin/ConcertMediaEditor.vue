@@ -6,7 +6,6 @@
     </header>
     <v-alert v-if="error" class="mb-4" type="error" variant="tonal" density="compact">{{ error }}</v-alert>
     <v-form :disabled="saving" @submit.prevent="save">
-      <v-text-field v-model.trim="title" label="标题 *" maxlength="255" :rules="[requiredTitle]" />
       <ConcertMediaRelationPicker
         :model-value="tourId" kind="tour" label="巡演 *" required
         :initial-option="record ? { id: record.tour_id, label: record.tour_name } : undefined"
@@ -39,7 +38,6 @@ import { mediaResourceLinkRule } from '@/utils/concert-admin'
 const props = defineProps<{ record: ConcertMediaDTO | null }>()
 const emit = defineEmits<{ saved: []; cancel: []; 'dirty-change': [boolean] }>()
 const { concertAdminApi } = useConcertAdminApi()
-const title = ref(props.record?.title ?? '')
 const tourId = ref(props.record?.tour_id ?? null)
 const eventId = ref(props.record?.event_id ?? null)
 const source = ref<TourMediaInput['source'] | null>(props.record?.source ?? null)
@@ -51,11 +49,10 @@ const initialEvent = ref(props.record ? {
   id: props.record.event_id,
   label: [props.record.event_name, props.record.event_date].filter(Boolean).join(' · '),
 } : undefined)
-const snapshot = () => JSON.stringify([title.value, tourId.value, eventId.value, source.value, platform.value, resourceUrl.value])
+const snapshot = () => JSON.stringify([tourId.value, eventId.value, source.value, platform.value, resourceUrl.value])
 const baseline = snapshot()
-watch([title, tourId, eventId, source, platform, resourceUrl], () => emit('dirty-change', snapshot() !== baseline))
+watch([tourId, eventId, source, platform, resourceUrl], () => emit('dirty-change', snapshot() !== baseline))
 
-const requiredTitle = (value: string) => Boolean(value?.trim()) || '请填写标题'
 const requiredOption = (value: string | null) => Boolean(value) || '请选择一项'
 
 function selectTour(id: number | null) {
@@ -66,14 +63,14 @@ function selectTour(id: number | null) {
 }
 
 async function save() {
-  if (saving.value || !title.value.trim() || !tourId.value || !eventId.value || !source.value || !platform.value) return
+  if (saving.value || !tourId.value || !eventId.value || !source.value || !platform.value) return
   const linkValidation = mediaResourceLinkRule(resourceUrl.value)
   if (linkValidation !== true) {
     error.value = linkValidation
     return
   }
   const input = {
-    title: title.value.trim(), tour_id: tourId.value, event_id: eventId.value, source: source.value, platform: platform.value,
+    tour_id: tourId.value, event_id: eventId.value, source: source.value, platform: platform.value,
     resource_url: resourceUrl.value.trim() || null,
   }
   error.value = ''
