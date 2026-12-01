@@ -17,6 +17,9 @@ export function useBookmarksApi(onAuthError: (status: number, token: string) => 
     async list(query: BookmarkQuery, signal: AbortSignal) {
       return unwrap(await $api<Envelope<BookmarkPage>>(bookmarksPath, { query, signal }))
     },
+    async random(query: Pick<BookmarkQuery, 'groupId' | 'tagId'>, signal: AbortSignal) {
+      return unwrap(await $api<Envelope<Bookmark | null>>(`${bookmarksPath}/random`, { query, signal }))
+    },
     async listOptions(kind: BookmarkClassification, signal: AbortSignal) {
       return unwrap(await $api<Envelope<BookmarkOption[]>>(paths[kind], { signal }))
     },

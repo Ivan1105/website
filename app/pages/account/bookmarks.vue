@@ -269,7 +269,7 @@ const deleteEffects = {
   group: '组内的书签会保留并移到未分组。',
   tag: '带有此标签的书签会保留。',
 }
-const pageSize = 50
+const pageSize = 10
 const groups = shallowRef<BookmarkOption[]>([])
 const tags = shallowRef<BookmarkOption[]>([])
 const bookmarks = shallowRef<Bookmark[]>([])
@@ -431,27 +431,13 @@ async function openRandomBookmark() {
   const tagId = selection.tag ?? undefined
   let opened = false
   try {
-    let candidate: string | undefined
-    let seen = 0
-    let nextOffset = 0
-    let more = true
-    while (more && !request.signal.aborted && !tab.closed) {
-      const page = await api.list({ groupId, tagId, limit: 100, offset: nextOffset }, request.signal)
-      for (const { url } of page.items) {
-        if (!safeLink(url)) continue
-        // Keep one uniformly sampled URL as more pages arrive.
-        seen += 1
-        if (Math.random() < 1 / seen) candidate = url
-      }
-      nextOffset += page.items.length
-      more = page.hasMore && page.items.length > 0
-    }
+    const bookmark = await api.random({ groupId, tagId }, request.signal)
     if (request.signal.aborted || tab.closed) return
-    if (!candidate) {
+    if (!bookmark || !safeLink(bookmark.url)) {
       appStore.setNotice('当前筛选下没有可打开的书签。')
       return
     }
-    tab.location.replace(candidate)
+    tab.location.replace(bookmark.url)
     opened = true
   } catch (error) {
     if (!request.signal.aborted) appStore.setNotice(errorMessage(error, '无法随机打开书签，请重试。'))
