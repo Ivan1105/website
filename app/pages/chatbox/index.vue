@@ -116,7 +116,7 @@
             </div>
             <article v-for="msg in displayedMessages" :key="msg.key" class="message-row"
               :class="{ 'message-self': msg.role === 'user', 'message-signal': msg.role === 'signal' || msg.role === 'stream-error' }"
-              :aria-label="msg.venueCard ? '场馆地图' : msg.role === 'user' ? '我的消息' : msg.role === 'signal' ? '系统提醒' : msg.role === 'stream-error' ? '回复错误' : '回复'">
+              :aria-label="msg.venueCard ? '场馆地图' : msg.mediaCard ? '演出媒体' : msg.role === 'user' ? '我的消息' : msg.role === 'signal' ? '系统提醒' : msg.role === 'stream-error' ? '回复错误' : '回复'">
               <div v-if="msg.role === 'signal'" class="signal-message">
                 <span>触发系统提醒</span>
                 <span aria-hidden="true">·</span>
@@ -138,10 +138,11 @@
                   <v-icon v-else :icon="msg.role === 'user' ? 'mdi-account-outline' : 'mdi-chat-outline'" size="18"
                     :color="msg.role === 'user' ? undefined : 'secondary'" />
                 </v-avatar>
-                <div class="message-bubble-wrapper" :class="{ 'message-venue-wrapper': msg.venueCard }">
+                <div class="message-bubble-wrapper" :class="{ 'message-card-wrapper': msg.venueCard || msg.mediaCard }">
                   <span class="message-author">{{ msg.role === 'user' ? '我' : currentConversation?.display_name }}</span>
                   <ChatVenueCard v-if="msg.venueCard" :venue="msg.venueCard.venue"
                     :tour-name="msg.venueCard.tourName" :load-map="loadVenueMap" />
+                  <ChatTourMediaCard v-else-if="msg.mediaCard" :media="msg.mediaCard.media" :tour-name="msg.mediaCard.tourName" />
                   <div v-else class="message-bubble" :class="{
                     'bubble-self': msg.role === 'user',
                     'bubble-other': msg.role !== 'user',
@@ -830,6 +831,8 @@
 <script setup lang="ts">
 import { useCommonApi } from '@/api/common'
 import { MAX_CHAT_IMAGE_BYTES, prepareClipboardImage } from '@/utils/chat-clipboard-image'
+import { chatMediaAutoOpenUrl } from '@/utils/chat-media'
+import type { TourMediaPresentationItem, VenuePresentationItem } from '@/api/chat'
 import { isApiError, useAccountApi, useChatApi, useMailApi, useOAuthApi, type ActiveRunDTO, type AiUserProfileDTO, type ChatRunStreamEvent, type ConversationDTO, type CreateImapConfigReq, type ImapConfigDTO, type ImapSubscriptionData, type ImapSubscriptionStatus, type MailAccountDTO, type MailEndpointDTO, type MessageDTO, type MessageSourceDTO, type OAuthServiceDTO, type OutlookSubscriptionData, type OutlookSubscriptionStatus, type UpdateImapConfigReq } from '@/api'
 import { useAppStore } from '@/stores/app'
 import { useNotificationStore } from '@/stores/notifications'
@@ -960,17 +963,28 @@ const renderAssistantMessage = (message: Message) => {
 const conversations = ref<ConversationDTO[]>([])
 const currentConversationId = ref('')
 const currentMessages = ref<Message[]>([])
-const displayedMessages = computed(() => currentMessages.value.flatMap<Message & {
-  venueCard?: { venue: MessageDTO['presentations'][number]['venues'][number]; tourName: string }
-}>(message => {
+type DisplayedMessage = Message & {
+  venueCard?: { venue: VenuePresentationItem; tourName: string }
+  mediaCard?: { media: TourMediaPresentationItem; tourName: string }
+}
+const displayedMessages = computed(() => currentMessages.value.flatMap<DisplayedMessage>(message => {
   if (!message.presentations?.length) return [message]
-  const cards = message.presentations.flatMap(presentation => presentation.venues.map(venue => ({
-    key: `${message.key}:venue-map:${presentation.tour.tour_id}:${venue.venue_id}`,
-    role: 'assistant',
-    content: '',
-    createdAt: message.createdAt,
-    venueCard: { venue, tourName: presentation.tour.name },
-  } as const)))
+  const seenMedia = new Set<number>()
+  const cards = message.presentations.flatMap<DisplayedMessage>(presentation => {
+    const base = { role: 'assistant', content: '', createdAt: message.createdAt } as const
+    const tourName = presentation.tour.name
+    if (presentation.kind === 'tour_location') {
+      return presentation.venues.map(venue => ({
+        ...base, key: `${message.key}:venue-map:${presentation.tour.tour_id}:${venue.venue_id}`, venueCard: { venue, tourName },
+      }))
+    }
+    return presentation.media.flatMap(media => {
+      if (seenMedia.has(media.media_id)) return []
+      seenMedia.add(media.media_id)
+      return [{ ...base, key: `${message.key}:tour-media:${media.media_id}`, mediaCard: { media, tourName } }]
+    })
+  })
+  if (cards.length && !message.content.trim() && !message.toolCalls?.length && !message.sources?.length) return cards
   return [message, ...cards]
 }))
 const imagePreview = shallowRef<{
@@ -1994,7 +2008,7 @@ const loadMessages = async () => {
   }
 }
 
-const streamActiveRun = async (runId: string, replyKey: string, threadId: string) => {
+const streamActiveRun = async (runId: string, replyKey: string, threadId: string, allowMediaAutoOpen = false) => {
   if (activeRunId.value === runId && streamAbortController) return
 
   stopActiveStream()
@@ -2110,8 +2124,17 @@ const streamActiveRun = async (runId: string, replyKey: string, threadId: string
   const handleStreamEvent = (event: ChatRunStreamEvent) => {
     if (event.type === 'done') {
       const reply = currentMessages.value.find(message => message.key === finalReplyKey)
+        ?? (pendingPresentations.some(item => item.kind === 'tour_media') ? ensureCurrentStreamMessage() : undefined)
       if (reply && pendingPresentations.length) reply.presentations = pendingPresentations.slice()
+      const mediaUrl = allowMediaAutoOpen ? chatMediaAutoOpenUrl(pendingPresentations) : undefined
       pendingPresentations.length = 0
+      if (mediaUrl) {
+        try {
+          window.open(mediaUrl, '_blank', 'noopener,noreferrer')
+        } catch {
+          // The card provides a direct link if the browser disallows an automatic open.
+        }
+      }
       nextTick(scrollToBottom)
       return
     }
@@ -2146,15 +2169,18 @@ const streamActiveRun = async (runId: string, replyKey: string, threadId: string
     } else if (event.type === 'presentation') {
       finalReplyKey = undefined
       const { presentation } = event
-      const seen = new Set(pendingPresentations
-        .filter(item => item.tour.tour_id === presentation.tour.tour_id)
-        .flatMap(item => item.venues.map(venue => venue.venue_id)))
-      const venues = presentation.venues.filter(venue => {
-        if (seen.has(venue.venue_id)) return false
-        seen.add(venue.venue_id)
-        return true
-      })
-      if (venues.length) pendingPresentations.push({ ...presentation, venues })
+      if (presentation.kind === 'tour_media') {
+        pendingPresentations.push(presentation)
+      } else {
+        const seen = new Set(pendingPresentations.flatMap(item => item.kind === 'tour_location'
+          && item.tour.tour_id === presentation.tour.tour_id ? item.venues.map(venue => venue.venue_id) : []))
+        const venues = presentation.venues.filter(venue => {
+          if (seen.has(venue.venue_id)) return false
+          seen.add(venue.venue_id)
+          return true
+        })
+        if (venues.length) pendingPresentations.push({ ...presentation, venues })
+      }
     } else if (event.type === 'source') {
       const source = normalizeMessageSource({
         id: event.source_id,
@@ -2681,7 +2707,7 @@ const sendMessage = async () => {
     reply.key = replyKey
     if (replyIndex >= 0) currentMessages.value.splice(replyIndex, 1, userMessage, reply)
     else currentMessages.value.push(userMessage, reply)
-    void streamActiveRun(run.run_id, replyKey, run.thread_id)
+    void streamActiveRun(run.run_id, replyKey, run.thread_id, true)
     if (route.query.thread !== run.thread_id) {
       void router.replace({ query: { ...route.query, agent: String(conversation.id), thread: run.thread_id }, hash: route.hash })
     }
@@ -3463,7 +3489,7 @@ onBeforeUnmount(() => {
   align-items: end;
 }
 
-.message-venue-wrapper {
+.message-card-wrapper {
   width: 28rem;
 }
 

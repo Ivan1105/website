@@ -45,6 +45,25 @@ export interface VenuePresentationItem {
   events: { local_date: string | null; local_start_time: string | null }[]
 }
 
+export interface TourMediaPresentationItem {
+  media_id: number
+  event_id: number
+  event_name: string
+  event_date: string | null
+  source: 'BD' | 'TV'
+  platform: 'emby' | 'bilibili'
+  resource_url: string | null
+}
+
+export interface TourMediaPresentation {
+  kind: 'tour_media'
+  tour: { tour_id: number; name: string }
+  media: TourMediaPresentationItem[]
+  auto_open?: 1
+}
+
+export type ChatPresentation = VenuePresentation | TourMediaPresentation
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -74,13 +93,23 @@ function parseVenuePresentation(value: unknown): VenuePresentation | undefined {
   return value as unknown as VenuePresentation
 }
 
+function parsePresentation(value: unknown): ChatPresentation | undefined {
+  if (!isRecord(value) || value.kind !== 'tour_media') return parseVenuePresentation(value)
+  if (!isRecord(value.tour) || !isId(value.tour.tour_id) || typeof value.tour.name !== 'string'
+    || (value.auto_open !== undefined && value.auto_open !== 1) || !Array.isArray(value.media) || !value.media.length
+    || !value.media.every(item => isRecord(item) && isId(item.media_id) && isId(item.event_id)
+      && typeof item.event_name === 'string' && isNullableString(item.event_date) && isNullableString(item.resource_url)
+      && (item.source === 'BD' || item.source === 'TV') && (item.platform === 'emby' || item.platform === 'bilibili'))) return
+  return value as unknown as TourMediaPresentation
+}
+
 export interface MessageDTO {
   id: string
   role: 'user' | 'assistant' | 'signal'
   content: string
   createdAt: string
   sources: MessageSourceDTO[]
-  presentations: VenuePresentation[]
+  presentations: ChatPresentation[]
   attachments?: ChatImageAttachmentDTO[]
 }
 
@@ -218,7 +247,7 @@ export type ChatRunStreamEvent =
   | ChatRunMessageStartEvent
   | ChatRunTextEvent
   | ChatRunSourceEvent
-  | { type: 'presentation'; run_id: string; message_id: string; presentation: VenuePresentation }
+  | { type: 'presentation'; run_id: string; message_id: string; presentation: ChatPresentation }
   | ChatRunToolCallEvent
   | ChatRunToolResultEvent
   | ChatRunDoneEvent
@@ -257,7 +286,7 @@ export const useChatApi = () => {
           ...message,
           sources: Array.isArray(message.sources) ? message.sources : [],
           presentations: Array.isArray(message.presentations)
-            ? message.presentations.map(parseVenuePresentation).filter(value => value !== undefined)
+            ? message.presentations.map(parsePresentation).filter(value => value !== undefined)
             : [],
         })),
       }
@@ -406,7 +435,7 @@ export const useChatApi = () => {
             })
             break
           case 'presentation': {
-            const presentation = parseVenuePresentation(event.presentation)
+            const presentation = parsePresentation(event.presentation)
             if (presentation) onEvent({
               type: currentEventName,
               run_id: eventRunId,
