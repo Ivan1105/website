@@ -13,7 +13,8 @@ export interface GameRecord extends GameSummary {
 export interface GameCandidate extends GameSummary { originalName: string | null; platforms: string[]; record: GameRecord | null }
 export type GameUpdate = Partial<Pick<GameRecord, 'following' | 'purchase' | 'progress'>>
 export interface GameCollectionSummary { completedCount: number; purchasedCount: number; totalSpentCny: string }
-interface GamePage { items: GameRecord[]; limit: number; offset: number; hasMore: boolean; summary?: GameCollectionSummary }
+export interface GameYearAnchor { year: number | null; offset: number }
+interface GamePage { items: GameRecord[]; limit: number; offset: number; hasMore: boolean; summary?: GameCollectionSummary; yearIndex?: GameYearAnchor[] }
 
 const path = '/personal/games'
 

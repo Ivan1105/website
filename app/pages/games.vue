@@ -57,13 +57,40 @@
           </button>
         </div>
       </div>
-      <section class="game-section" aria-label="游戏记录" :aria-busy="listLoading">
+      <nav v-if="yearIndex.length" class="game-year-nav" aria-label="按发售年份跳转" :aria-busy="jumping">
+        <ul class="game-year-rail">
+          <li v-for="anchor in yearIndex" :key="yearKey(anchor.year)">
+            <button
+              type="button"
+              :aria-current="activeYear === yearKey(anchor.year) ? 'location' : undefined"
+              :disabled="listLoading || jumping"
+              @click="jumpToYear(anchor)"
+            ><span>{{ yearTitle(anchor.year) }}</span></button>
+          </li>
+        </ul>
+        <div class="game-year-picker">
+          <select
+            class="game-year-select"
+            aria-label="按发售年份跳转"
+            :value="activeYear"
+            :disabled="listLoading || jumping"
+            @change="selectYear"
+          >
+            <option value="" disabled>年份</option>
+            <option v-for="anchor in yearIndex" :key="yearKey(anchor.year)" :value="yearKey(anchor.year)">
+              {{ yearTitle(anchor.year) }}
+            </option>
+          </select>
+          <v-icon icon="mdi-chevron-down" size="16" aria-hidden="true" />
+        </div>
+      </nav>
+      <section ref="gameSection" class="game-section" aria-label="游戏记录" :aria-busy="listLoading || jumping">
         <div v-if="!listLoading && !listError && !records.length" class="empty-records">
           <p role="status">{{ hasFilters ? '没有符合条件的游戏' : '还没有游戏记录。' }}</p>
           <v-btn v-if="hasFilters" variant="text" @click="clearFilters">清除筛选</v-btn>
         </div>
         <section v-for="group in releaseGroups" :key="group.key" class="game-release-group" :aria-labelledby="`game-release-${group.key}`">
-          <h2 :id="`game-release-${group.key}`" class="game-release-title">{{ group.title }}</h2>
+          <h2 :id="`game-release-${group.key}`" class="game-release-title" :data-release-year="group.key.split('-')[0]" tabindex="-1">{{ group.title }}</h2>
           <ul class="poster-wall" :aria-labelledby="`game-release-${group.key}`">
             <li v-for="{ game, status } in group.entries" :key="game.catalogId" class="poster-card">
               <div class="poster-art">
@@ -92,10 +119,10 @@
             </li>
           </ul>
         </section>
-        <v-progress-linear v-if="listLoading && (!records.length || nextOffset > 0)" class="mt-4" indeterminate aria-label="正在加载游戏记录" />
+        <v-progress-linear v-if="jumping || (listLoading && (!records.length || nextOffset > 0))" class="mt-4" indeterminate aria-label="正在加载游戏记录" />
         <v-alert v-else-if="listError" class="mt-4" type="error" variant="tonal">
           {{ listError }}
-          <v-btn variant="text" @click="loadList()">重试</v-btn>
+          <v-btn variant="text" @click="retryList">重试</v-btn>
         </v-alert>
         <div v-else-if="!listLoading && hasMore && records.length" ref="loadMoreTarget" class="game-load-more">
           <v-btn variant="tonal" @click="loadList()">加载更多</v-btn>
@@ -194,7 +221,7 @@
                 >已购买</v-btn>
               </div>
               <div v-if="draft.purchased" class="game-date-fields">
-                <v-text-field v-model="draft.purchasedOn" type="date" label="购买日期（选填）" persistent-placeholder variant="outlined" density="comfortable" hide-details :disabled="saving" />
+                <v-text-field v-model="draft.purchasedOn" type="date" label="购买日期（选填）" clearable persistent-placeholder variant="outlined" density="comfortable" hide-details :disabled="saving" />
                 <v-text-field v-model="draft.amount" inputmode="decimal" label="金额（人民币，选填）" variant="outlined" density="comfortable" hide-details :disabled="saving" />
               </div>
               <div class="editor-progress">
@@ -219,8 +246,8 @@
                 </v-btn-toggle>
               </div>
               <div v-if="draft.status !== 'none'" class="game-date-fields">
-                <v-text-field v-model="draft.startedOn" type="date" label="开始日期（选填）" persistent-placeholder variant="outlined" density="comfortable" hide-details :disabled="saving" />
-                <v-text-field v-if="draft.status === 'completed'" v-model="draft.completedOn" type="date" label="通关日期（选填）" persistent-placeholder variant="outlined" density="comfortable" hide-details :disabled="saving" />
+                <v-text-field v-model="draft.startedOn" type="date" label="开始日期（选填）" clearable persistent-placeholder variant="outlined" density="comfortable" hide-details :disabled="saving" />
+                <v-text-field v-if="draft.status === 'completed'" v-model="draft.completedOn" type="date" label="通关日期（选填）" clearable persistent-placeholder variant="outlined" density="comfortable" hide-details :disabled="saving" />
               </div>
             </div>
             <footer class="editor-actions">
@@ -236,7 +263,7 @@
 
 <script setup lang="ts">
 import { isApiError } from '@/api/http'
-import { useGamesApi, type GameCandidate, type GameCollectionSummary, type GameFilterStatus, type GameRecord, type GameSummary, type GameUpdate, type PlayStatus } from '@/api/games'
+import { useGamesApi, type GameCandidate, type GameCollectionSummary, type GameFilterStatus, type GameRecord, type GameSummary, type GameUpdate, type GameYearAnchor, type PlayStatus } from '@/api/games'
 import { useAppStore } from '@/stores/app'
 import { localDate } from '@/utils/calendar'
 
@@ -266,6 +293,11 @@ const filterStatuses: { title: string; value: GameFilterStatus; icon: string }[]
 ]
 const listYear = ref<number | null>(null)
 const records = shallowRef<GameRecord[]>([])
+const yearIndex = shallowRef<GameYearAnchor[]>([])
+const activeYear = ref('')
+const gameSection = ref<HTMLElement | null>(null)
+const jumpTarget = shallowRef<GameYearAnchor>()
+const jumping = ref(false)
 const summary = shallowRef<GameCollectionSummary>()
 const formattedTotalSpent = computed(() => summary.value?.totalSpentCny.replace(/\B(?=(\d{3})+\.)/g, ','))
 const listLoading = ref(false)
@@ -318,6 +350,7 @@ function updateTitleFilter(value: string | null) {
   if (titleFilter.value.trim() === previous) return
   clearTimeout(filterTimer)
   listRequest?.abort()
+  resetYearNavigation()
   nextOffset = 0
   listLoading.value = true
   listError.value = ''
@@ -335,13 +368,14 @@ function clearFilters() {
   void loadList(true)
 }
 
-async function loadList(reset = false) {
+async function loadList(reset = false, limit = pageSize) {
   if (!ready.value || (!reset && (listLoading.value || !hasMore.value))) return
   listRequest?.abort()
   const request = new AbortController()
   listRequest = request
   if (reset) {
     clearTimeout(filterTimer)
+    resetYearNavigation()
     nextOffset = 0
     listYear.value = null
     hasMore.value = true
@@ -352,9 +386,12 @@ async function loadList(reset = false) {
   listError.value = ''
   try {
     const filters = { q: titleFilter.value.trim() || undefined, status: statusFilter.value }
-    const result = await api.list(pageSize, nextOffset, currentYear, filters, request.signal)
+    const result = await api.list(limit, nextOffset, currentYear, filters, request.signal)
     if (request.signal.aborted) return
-    if (result.offset === 0) summary.value = result.summary
+    if (result.offset === 0) {
+      summary.value = result.summary
+      yearIndex.value = result.yearIndex ?? []
+    }
     for (const game of result.items) loaded.set(game.catalogId, game)
     records.value = [...loaded.values()]
     nextOffset = result.offset + result.items.length
@@ -370,13 +407,99 @@ async function loadList(reset = false) {
 }
 
 watch(loadMoreTarget, (target, _, onCleanup) => {
-  if (!target || typeof IntersectionObserver === 'undefined') return
+  if (!target || jumping.value || typeof IntersectionObserver === 'undefined') return
   const observer = new IntersectionObserver((entries) => {
-    if (loadMoreTarget.value === target && entries.some(entry => entry.isIntersecting)) void loadList()
+    if (!jumping.value && loadMoreTarget.value === target && entries.some(entry => entry.isIntersecting)) void loadList()
   }, { rootMargin: '0px 0px 240px' })
   observer.observe(target)
   onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
+
+function yearKey(year: number | null) {
+  return year === null ? 'unknown' : String(year)
+}
+
+function yearTitle(year: number | null) {
+  return year === null ? '发售日期待补全' : `${year} 年`
+}
+
+function resetYearNavigation() {
+  yearIndex.value = []
+  activeYear.value = ''
+  jumpTarget.value = undefined
+  jumping.value = false
+}
+
+function updateActiveYear() {
+  if (jumping.value || !yearIndex.value.length) return
+  const focusedHeading = document.activeElement
+  const viewportHeight = document.documentElement.clientHeight
+  const atBottom = window.scrollY + viewportHeight >= (document.scrollingElement?.scrollHeight ?? Infinity) - 1
+  if (atBottom && focusedHeading instanceof HTMLElement && gameSection.value?.contains(focusedHeading)) {
+    const year = focusedHeading.dataset.releaseYear
+    const top = focusedHeading.getBoundingClientRect().top
+    if (year && top >= 0 && top < viewportHeight) {
+      activeYear.value = year
+      return
+    }
+  }
+  let year = yearKey(yearIndex.value[0]!.year)
+  for (const heading of gameSection.value?.querySelectorAll<HTMLElement>('[data-release-year]') ?? []) {
+    if (heading.getBoundingClientRect().top > Number.parseFloat(getComputedStyle(heading).scrollMarginTop) + 1) break
+    year = heading.dataset.releaseYear ?? year
+  }
+  activeYear.value = year
+}
+
+function selectYear(event: Event) {
+  const select = event.target
+  if (!(select instanceof HTMLSelectElement)) return
+  const key = select.value
+  const anchor = yearIndex.value.find(entry => yearKey(entry.year) === key)
+  select.value = activeYear.value
+  if (anchor) void jumpToYear(anchor)
+}
+
+async function jumpToYear(anchor: GameYearAnchor) {
+  if (listLoading.value || jumping.value) return
+  jumpTarget.value = anchor
+  jumping.value = true
+  listError.value = ''
+  const key = yearKey(anchor.year)
+  const findHeading = () => gameSection.value?.querySelector<HTMLElement>(`[data-release-year="${key}"]`)
+  try {
+    let heading = findHeading()
+    while (!heading && hasMore.value) {
+      await loadList(false, Math.min(100, Math.max(pageSize, anchor.offset - nextOffset + 1)))
+      if (jumpTarget.value !== anchor || listError.value) return
+      await nextTick()
+      if (jumpTarget.value !== anchor) return
+      heading = findHeading()
+    }
+    jumpTarget.value = undefined
+    if (!heading) {
+      listError.value = '找不到该年份的游戏，请重新加载列表。'
+      return
+    }
+    heading.focus({ preventScroll: true })
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    heading.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'instant' : 'smooth' })
+    activeYear.value = key
+  } finally {
+    if (!jumpTarget.value || jumpTarget.value === anchor) jumping.value = false
+  }
+}
+
+function retryList() {
+  if (jumpTarget.value) void jumpToYear(jumpTarget.value)
+  else void loadList(!hasMore.value)
+}
+
+watch([records, yearIndex], updateActiveYear, { flush: 'post' })
+onMounted(() => {
+  window.addEventListener('scroll', updateActiveYear, { passive: true })
+  window.addEventListener('resize', updateActiveYear)
+})
 
 function releaseLabel(game: GameSummary) {
   if (game.releasedOn) return game.releasedOn
@@ -507,6 +630,7 @@ watch([ready, () => appStore.token], () => {
   listRequest?.abort()
   candidates.value = []
   records.value = []
+  resetYearNavigation()
   summary.value = undefined
   initialListSettled.value = false
   clearTimeout(filterTimer)
@@ -532,6 +656,9 @@ onBeforeUnmount(() => {
   clearTimeout(filterTimer)
   searchRequest?.abort()
   listRequest?.abort()
+  resetYearNavigation()
+  window.removeEventListener('scroll', updateActiveYear)
+  window.removeEventListener('resize', updateActiveYear)
 })
 </script>
 
@@ -606,7 +733,90 @@ onBeforeUnmount(() => {
   .game-skeleton-filters { height: 48px; }
 }
 .game-release-group + .game-release-group { margin-top: clamp(1.5rem, 4vw, 2rem); }
-.game-release-title { margin: 0; font-size: 1rem; font-weight: 650; }
+.game-release-title { margin: 0; scroll-margin-top: 92px; font-size: 1rem; font-weight: 650; }
+.game-year-nav {
+  position: fixed;
+  z-index: 2;
+  top: 50%;
+  inset-inline-end: 1rem;
+  transform: translateY(-50%);
+}
+.game-year-rail {
+  max-height: calc(100dvh - 12rem);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.game-year-rail button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .375rem;
+  width: 100%;
+  min-height: 24px;
+  padding-inline: .25rem;
+  border: 0;
+  background: transparent;
+  font-size: .75rem;
+}
+.game-year-rail button::after {
+  content: '';
+  width: .75rem;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(var(--v-theme-on-surface), .35);
+  transform: scaleX(.67);
+  transform-origin: right center;
+  transition: transform 160ms ease, background-color 160ms ease;
+}
+.game-year-rail button span {
+  opacity: 0;
+  transform: translateX(.25rem);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+.game-year-rail button:is(:hover, :focus-visible, [aria-current]) span {
+  opacity: 1;
+  transform: translateX(0);
+}
+.game-year-rail button[aria-current] { font-weight: 700; }
+.game-year-rail button:is(:hover, :focus-visible, [aria-current])::after {
+  background: rgb(var(--v-theme-primary));
+  transform: scaleX(1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-year-rail button span,
+  .game-year-rail button::after { transition: none; }
+}
+.game-year-rail button:focus-visible,
+.game-year-select:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.game-year-picker { display: none; }
+@media (max-width: 1180px) {
+  .game-year-nav { top: auto; bottom: calc(5.5rem + env(safe-area-inset-bottom)); transform: none; }
+  .game-year-rail { display: none; }
+  .game-year-picker { display: block; position: relative; }
+  .game-year-picker > .v-icon {
+    position: absolute;
+    top: 50%;
+    inset-inline-end: .125rem;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+  .game-year-select {
+    display: block;
+    min-height: 36px;
+    padding-inline: .125rem 1.125rem;
+    border: 0;
+    appearance: none;
+    background: transparent;
+    color: rgb(var(--v-theme-on-surface));
+    font-size: .875rem;
+  }
+}
 .game-load-more { display: flex; justify-content: center; margin-top: 1.25rem; }
 .game-add {
   position: fixed;
