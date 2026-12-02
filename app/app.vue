@@ -91,6 +91,7 @@ const navItems = [
   { label: '智能体', to: '/chatbox' },
   { label: '日历', to: '/calendar' },
   { label: '演出', to: '/live' },
+  { label: '游戏', to: '/games' },
 ]
 
 const accountName = computed(() => appStore.userInfo?.username ?? '个人中心')
@@ -195,9 +196,14 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: var(--site-space-1);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .nav-link {
+  flex: 0 0 auto;
+  white-space: nowrap;
   min-height: 44px;
   padding: 10px 22px;
   display: flex;
