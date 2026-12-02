@@ -525,6 +525,6 @@ function localInputToIso(value: string): string | null { return value ? new Date
 .reference-editor :deep(.relation-state) { min-height: 72px; padding: 20px; border: 1px dashed var(--site-border); border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--site-muted); }
 .source-list { display: grid; gap: 10px; }
 .source-row { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(130px, 1fr) auto minmax(140px, 1fr) auto; gap: 8px; align-items: start; }
-.editor-actions { position: sticky; bottom: 0; margin: 12px -26px -24px; padding: 16px 26px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--site-border); background: rgb(var(--v-theme-surface)); }
+.editor-actions { position: sticky; z-index: 3; bottom: 0; margin: 12px -26px -24px; padding: 16px 26px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--site-border); background: rgb(var(--v-theme-surface)); }
 @media (max-width: 620px) { .editor-header, .editor-form { padding-inline: 18px; } .form-grid, .source-row { grid-template-columns: 1fr; } .section-heading { flex-direction: column; } .section-actions { justify-content: flex-start; } .editor-actions { margin-inline: -18px; padding-inline: 18px; } }
 </style>
