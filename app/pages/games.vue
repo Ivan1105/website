@@ -432,21 +432,17 @@ function resetYearNavigation() {
 
 function updateActiveYear() {
   if (jumping.value || !yearIndex.value.length) return
-  const focusedHeading = document.activeElement
+  const visibleTop = Math.max(0, document.querySelector('.app-nav')?.getBoundingClientRect().bottom ?? 0)
   const viewportHeight = document.documentElement.clientHeight
-  const atBottom = window.scrollY + viewportHeight >= (document.scrollingElement?.scrollHeight ?? Infinity) - 1
-  if (atBottom && focusedHeading instanceof HTMLElement && gameSection.value?.contains(focusedHeading)) {
-    const year = focusedHeading.dataset.releaseYear
-    const top = focusedHeading.getBoundingClientRect().top
-    if (year && top >= 0 && top < viewportHeight) {
-      activeYear.value = year
-      return
-    }
-  }
   let year = yearKey(yearIndex.value[0]!.year)
   for (const heading of gameSection.value?.querySelectorAll<HTMLElement>('[data-release-year]') ?? []) {
-    if (heading.getBoundingClientRect().top > Number.parseFloat(getComputedStyle(heading).scrollMarginTop) + 1) break
-    year = heading.dataset.releaseYear ?? year
+    const { top, bottom } = heading.getBoundingClientRect()
+    if (top < visibleTop) {
+      year = heading.dataset.releaseYear ?? year
+      continue
+    }
+    if (bottom <= viewportHeight) year = heading.dataset.releaseYear ?? year
+    break
   }
   activeYear.value = year
 }
@@ -484,9 +480,11 @@ async function jumpToYear(anchor: GameYearAnchor) {
     heading.focus({ preventScroll: true })
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     heading.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'instant' : 'smooth' })
-    activeYear.value = key
   } finally {
-    if (!jumpTarget.value || jumpTarget.value === anchor) jumping.value = false
+    if (!jumpTarget.value || jumpTarget.value === anchor) {
+      jumping.value = false
+      updateActiveYear()
+    }
   }
 }
 
