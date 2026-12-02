@@ -68,7 +68,6 @@ export interface TourDTO extends BaseConcertDTO {
   name: string
   name_original: string | null
   aliases: string[] | null
-  organizer: string | null
   start_date: string | null
   end_date: string | null
   status: TourStatus
@@ -84,7 +83,6 @@ export interface TourInput {
   name: string
   name_original?: string | null
   aliases?: string[] | null
-  organizer?: string | null
   start_date?: string | null
   end_date?: string | null
   status?: TourStatus
@@ -294,7 +292,7 @@ export interface ListQuery {
 }
 
 export type PublicSeriesDTO = Omit<SeriesDTO, 'created_at' | 'updated_at'>
-export type PublicTourDTO = Pick<TourDTO, 'id' | 'slug' | 'name' | 'aliases' | 'organizer' | 'start_date' | 'end_date' | 'status' | 'confidence' | 'event_count' | 'series' | 'theme_song_id' | 'theme_song'>
+export type PublicTourDTO = Pick<TourDTO, 'id' | 'slug' | 'name' | 'aliases' | 'start_date' | 'end_date' | 'status' | 'confidence' | 'event_count' | 'series' | 'theme_song_id' | 'theme_song'>
 export type PublicVenueDTO = Pick<VenueDTO, 'id' | 'slug' | 'name' | 'city' | 'prefecture' | 'timezone'>
 export type PublicSongDTO = Pick<SongDTO, 'id' | 'slug' | 'title' | 'aliases' | 'singer' | 'producer'>
 export type PublicSourceDTO = Pick<SourceDTO, 'id' | 'url' | 'title' | 'publisher' | 'source_type' | 'reliability'>

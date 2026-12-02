@@ -108,10 +108,7 @@
                 <th>{{ currentConfig.secondaryColumn }}</th>
                 <template v-if="section === 'media'"><th>来源</th><th>平台</th><th>资源链接</th></template>
                 <th v-if="section === 'songs'">P主</th>
-                <template v-if="section === 'tours'">
-                  <th>主办方</th>
-                  <th>场次</th>
-                </template>
+                <th v-if="section === 'tours'">场次</th>
                 <th v-if="section === 'events'">城市</th>
                 <th v-if="section === 'events'" :aria-sort="mikuSort === 'desc' ? 'descending' : mikuSort === 'asc' ? 'ascending' : 'none'">
                   <v-btn
@@ -147,8 +144,7 @@
                       <button v-else-if="isEvent(item)" type="button" class="event-name-link" @click="openSetlist(item)">{{ primaryText(item) }}</button>
                       <strong v-else>{{ primaryText(item) }}</strong>
                       <span v-if="section === 'songs' && 'producer' in item && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
-                      <span v-if="'event_name' in item">{{ item.event_date }}</span>
-                      <span v-else>{{ itemSlug(item) }}</span>
+                      <span v-if="!('event_name' in item)">{{ itemSlug(item) }}</span>
                       <span v-if="isTour(item) && item.aliases?.length">别名 · {{ item.aliases.join('、') }}</span>
                       <span v-if="isTour(item) && item.theme_song">主题曲 · {{ item.theme_song.title }}</span>
                     </div>
@@ -160,7 +156,6 @@
                 </td>
                 <template v-if="isTour(item)">
                   <td>{{ [item.start_date, item.end_date].filter(Boolean).join(' — ') || '日期未设置' }}</td>
-                  <td>{{ item.organizer || '—' }}</td>
                   <td>{{ item.event_count ?? 0 }} 场</td>
                 </template>
                 <template v-else-if="isEvent(item)">
@@ -172,7 +167,12 @@
                   <td>{{ item.producer || '—' }}</td>
                 </template>
                 <template v-else-if="'event_name' in item">
-                  <td>{{ item.tour_name }}</td>
+                  <td>
+                    <div class="primary-cell-text">
+                      <strong>{{ item.event_name }}</strong>
+                      <span>{{ item.event_date }}</span>
+                    </div>
+                  </td>
                   <td>{{ item.source }}</td>
                   <td>{{ mediaPlatformLabels[item.platform] }}</td>
                   <td>
@@ -337,9 +337,9 @@ const vocalistColorMap: Readonly<Record<string, VocalistColor>> = {
 }
 const sections: SectionConfig[] = [
   { value: 'series', label: '系列', singular: '系列', icon: 'mdi-layers-outline', primaryColumn: '系列', secondaryColumn: '巡演数量 / 简介', searchPlaceholder: '搜索系列名称、原文名称或 slug' },
-  { value: 'tours', label: '巡演', singular: '巡演', icon: 'mdi-map-marker-path', primaryColumn: '巡演', secondaryColumn: '日期', searchPlaceholder: '搜索巡演名称、别名、主办方或 slug' },
+  { value: 'tours', label: '巡演', singular: '巡演', icon: 'mdi-map-marker-path', primaryColumn: '巡演', secondaryColumn: '日期', searchPlaceholder: '搜索巡演名称、别名或 slug' },
   { value: 'events', label: '演出场次', singular: '场次', icon: 'mdi-calendar-star-outline', primaryColumn: '场次', secondaryColumn: '日期', searchPlaceholder: '搜索场次名称、城市或 slug' },
-  { value: 'media', label: '媒体', singular: '媒体', icon: 'mdi-play-box-multiple-outline', primaryColumn: '场次', secondaryColumn: '巡演', searchPlaceholder: '搜索巡演或场次名称' },
+  { value: 'media', label: '媒体', singular: '媒体', icon: 'mdi-play-box-multiple-outline', primaryColumn: '巡演', secondaryColumn: '场次', searchPlaceholder: '搜索巡演或场次名称' },
   { value: 'venues', label: '场地', singular: '场地', icon: 'mdi-stadium-outline', primaryColumn: '场地', secondaryColumn: '位置 / 时区', searchPlaceholder: '搜索场地、城市或 slug' },
   { value: 'songs', label: '歌曲', singular: '歌曲', icon: 'mdi-music-note-outline', primaryColumn: '歌曲', secondaryColumn: '歌手', searchPlaceholder: '搜索歌名、歌手、P主或 slug' },
   { value: 'sources', label: '资料来源', singular: '来源', icon: 'mdi-link-variant', primaryColumn: '来源', secondaryColumn: '发布方 / URL', searchPlaceholder: '搜索标题、发布方或 URL' },
@@ -801,14 +801,14 @@ function deletionLabel(item: KnowledgeRecord): string {
 }
 
 function primaryText(item: KnowledgeRecord): string {
-  if ('event_name' in item) return item.event_name
+  if ('event_name' in item) return item.tour_name
   if ('official_name' in item) return item.official_name
   if ('name' in item) return item.name
   if ('producer' in item) return item.title
   if ('url' in item) return item.title || item.publisher || item.url
   return '未命名资料'
 }
-function isTour(item: KnowledgeRecord): item is PublicTourDTO { return section.value === 'tours' && 'organizer' in item }
+function isTour(item: KnowledgeRecord): item is PublicTourDTO { return section.value === 'tours' && 'theme_song_id' in item }
 function isEvent(item: KnowledgeRecord): item is PublicEventDTO { return section.value === 'events' && 'official_name' in item }
 function itemSlug(item: KnowledgeRecord): string { return 'slug' in item ? item.slug : `ID ${item.id}` }
 function secondaryText(item: KnowledgeRecord): string {
@@ -829,7 +829,7 @@ function vocalistColorLabel(item: KnowledgeRecord): string {
 }
 function statusText(item: PublicEventDTO | PublicTourDTO | PublicSourceDTO): string {
   if ('event_type' in item) return `${eventTypeLabels[item.event_type]} · ${eventStatusLabels[item.status]}`
-  if ('organizer' in item) return tourStatusLabels[item.status]
+  if ('theme_song_id' in item) return tourStatusLabels[item.status]
   return `${sourceTypeLabels[item.source_type]} · ${sourceReliabilityLabels[item.reliability]}`
 }
 function statusColor(item: KnowledgeRecord): string | undefined {
