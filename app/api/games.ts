@@ -1,7 +1,7 @@
 import { useHttp, unwrap, type Envelope } from './http'
 
 export type PlayStatus = 'playing' | 'completed'
-export type GameFilterStatus = 'purchased' | PlayStatus
+export type GameFilterStatus = 'unpurchased' | 'unplayed' | PlayStatus
 export interface GamePurchase { purchasedOn: string | null; amount: string | null }
 export interface GameProgress { status: PlayStatus; startedOn: string | null; completedOn: string | null }
 export interface GameSummary { catalogId: number; name: string; coverUrl: string | null; releaseYear: number | null; releasedOn: string | null }

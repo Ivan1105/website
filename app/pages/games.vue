@@ -1,6 +1,6 @@
 <template>
   <div class="site-container games-page">
-    <h1>我的游戏</h1>
+    <h1>关注游戏</h1>
     <ul v-if="ready && summary" class="game-summary" aria-label="游戏汇总">
       <li>已通关 <strong>{{ summary.completedCount }}</strong></li>
       <li>已购买 <strong>{{ summary.purchasedCount }}</strong></li>
@@ -259,7 +259,8 @@ const titleFilter = ref('')
 const statusFilter = ref<GameFilterStatus>()
 const hasFilters = computed(() => Boolean(titleFilter.value.trim() || statusFilter.value))
 const filterStatuses: { title: string; value: GameFilterStatus; icon: string }[] = [
-  { title: '已购买', value: 'purchased', icon: 'mdi-shopping-outline' },
+  { title: '未购买', value: 'unpurchased', icon: 'mdi-cart-outline' },
+  { title: '未游玩', value: 'unplayed', icon: 'mdi-shopping-outline' },
   { title: '游玩中', value: 'playing', icon: 'mdi-gamepad-variant-outline' },
   { title: '已通关', value: 'completed', icon: 'mdi-check' },
 ]
@@ -551,7 +552,7 @@ onBeforeUnmount(() => {
 .game-filters > .v-input { flex: 1 1 14rem; max-width: 24rem; }
 .game-filter-statuses {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: .125rem;
   padding: .1875rem;
   border-radius: .75rem;
@@ -586,7 +587,7 @@ onBeforeUnmount(() => {
 @media (max-width: 560px) {
   .game-filters > .v-input,
   .game-filter-statuses { flex: 1 1 100%; max-width: none; }
-  .game-filter-statuses button { min-height: 42px; }
+  .game-filter-statuses button { min-height: 42px; padding-inline: .375rem; }
 }
 .game-section { margin-top: 1.5rem; }
 .game-skeleton {
