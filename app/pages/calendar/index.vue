@@ -1,7 +1,7 @@
 <template>
   <div class="site-container calendar-page">
     <header class="calendar-heading">
-      <div><p class="eyebrow">CALENDAR / 日历</p><h1>把重要的日子记下来<span>.</span></h1><p class="muted">生日、演出，还有每一个值得期待的时刻。</p></div>
+      <div><p class="eyebrow">CALENDAR</p><h1>日程</h1><p class="muted">生日、演出，还有每一个值得期待的时刻。</p></div>
       <div v-if="canManage" class="calendar-heading-actions">
         <v-btn color="primary" variant="tonal" prepend-icon="mdi-sync" :loading="calendarOperation === 'sync'" :disabled="calendarOperation !== null" @click="syncEvents('sync')">同步</v-btn>
         <v-btn color="primary" variant="tonal" prepend-icon="mdi-refresh" :loading="calendarOperation === 'update'" :disabled="calendarOperation !== null" @click="syncEvents('update')">更新</v-btn>
@@ -121,7 +121,7 @@ import { useAppStore } from '@/stores/app'
 import { useAuthSession } from '@/composables/useAuthSession'
 import CalendarEventEditor from '@/components/calendar/CalendarEventEditor.vue'
 
-useSeoMeta({ title: '日历 · Ivan1105', description: '查看生日、演出和重要事项。' })
+useSeoMeta({ title: '日程 · Ivan1105', description: '查看生日、演出和重要事项。' })
 const store = useAppStore()
 const { initializeAuth } = useAuthSession()
 const api = useCalendarApi()

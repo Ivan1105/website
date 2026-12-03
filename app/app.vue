@@ -1,5 +1,11 @@
 <template>
-  <v-app>
+  <v-app :class="{ 'home-startup-pending': showHomeStartup }">
+    <Transition name="home-startup">
+      <div v-if="showHomeStartup" class="home-startup-screen" role="status">
+        <v-progress-circular indeterminate color="primary" size="56" width="4" aria-hidden="true" />
+        <span>正在加载…</span>
+      </div>
+    </Transition>
     <a href="#main-content" class="skip-link">跳至主要内容</a>
     <v-app-bar flat class="app-nav" height="76">
       <div class="site-container nav-container">
@@ -86,10 +92,40 @@ const { initializeAuth } = useAuthSession()
 const { start: startNotifications, stop: stopNotifications } = useNotificationService()
 const { assetUrl } = useAssetUrl()
 
+const route = useRoute()
+const initialHome = ref(route.path === '/')
+const hydrationComplete = ref(false)
+const documentLoaded = ref(false)
+const authComplete = ref(false)
+const showHomeStartup = computed(() => initialHome.value
+  && !(hydrationComplete.value && documentLoaded.value && authComplete.value))
+
+const markDocumentLoaded = () => {
+  documentLoaded.value = true
+}
+
+if (import.meta.client && initialHome.value) {
+  const nuxtApp = useNuxtApp()
+  hydrationComplete.value = !nuxtApp.isHydrating
+  if (nuxtApp.isHydrating) {
+    const removeHook = nuxtApp.hooks.hookOnce('app:suspense:resolve', () => {
+      hydrationComplete.value = true
+    })
+    onUnmounted(removeHook)
+  }
+
+  watch(() => route.path, () => { initialHome.value = false }, { once: true })
+  onMounted(() => {
+    if (document.readyState === 'complete') markDocumentLoaded()
+    else window.addEventListener('load', markDocumentLoaded, { once: true })
+  })
+  onUnmounted(() => window.removeEventListener('load', markDocumentLoaded))
+}
+
 const navItems = [
   { label: '首页', to: '/' },
   { label: '智能体', to: '/chatbox' },
-  { label: '日历', to: '/calendar' },
+  { label: '日程', to: '/calendar' },
   { label: '演出', to: '/live' },
   { label: '游戏', to: '/games' },
 ]
@@ -136,15 +172,75 @@ watch(() => appStore.userInfo?.user_id ?? null, (userId) => {
 })
 
 onMounted(async () => {
-  await initializeAuth()
+  try {
+    await initializeAuth()
+  } finally {
+    authComplete.value = true
+  }
   if (appStore.token && appStore.userInfo) startNotifications(appStore.userInfo.user_id)
 })
 </script>
 
 <style scoped>
+.home-startup-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--site-space-2);
+  background: var(--site-bg);
+  color: var(--site-text);
+}
+
+.home-startup-screen :deep(.v-progress-circular > svg),
+.home-startup-screen :deep(.v-progress-circular__overlay) {
+  animation-play-state: running;
+}
+
+.home-startup-pending :is(.skip-link, .app-nav, #main-content) {
+  visibility: hidden;
+}
+
+.home-startup-leave-active {
+  pointer-events: none;
+  transition: opacity var(--site-transition);
+}
+
+.home-startup-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-startup-screen :deep(.v-progress-circular > svg),
+  .home-startup-screen :deep(.v-progress-circular__overlay) {
+    animation: none;
+  }
+
+  .home-startup-leave-active {
+    transition: none;
+  }
+}
+
+@media (scripting: none) {
+  .home-startup-screen {
+    display: none;
+  }
+
+  .home-startup-pending :is(.skip-link, .app-nav, #main-content) {
+    visibility: visible;
+  }
+}
+
 .app-nav {
   background: var(--site-bg) !important;
   border-bottom: 1px solid var(--site-border);
+}
+
+#main-content {
+  /* VAppBar reports its height after mount, so reserve it for the SSR paint. */
+  padding-top: max(var(--site-nav-height), var(--v-layout-top, 0px));
 }
 
 .nav-container {
