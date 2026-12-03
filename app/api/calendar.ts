@@ -28,15 +28,50 @@ export interface CalendarOccurrence extends CalendarEvent {
   occurrence_start_date: string
   occurrence_end_date: string
 }
+interface GameRelease {
+  catalog_id: number
+  title: string
+  release_date: string
+  source_url: string
+}
+export interface GameReleaseOccurrence extends GameRelease {
+  event_type: 'game_release'
+  occurrence_start_date: string
+  occurrence_end_date: string
+  all_day: true
+  status: 'active'
+  recurrence: 'none'
+  start_time: null
+  end_time: null
+  timezone: ''
+}
+export type DisplayOccurrence = CalendarOccurrence | GameReleaseOccurrence
+export type CalendarFilter = CalendarType | 'game_release'
 export const calendarTypes: Array<{ title: string; value: CalendarType }> = [
   { title: '生日', value: 'birthday' }, { title: '演出', value: 'concert' },
   { title: '抽票截止', value: 'ticket_deadline' }, { title: '其他', value: 'other' },
 ]
-export const calendarTypeLabel = (type: CalendarType) => calendarTypes.find(item => item.value === type)?.title ?? '其他'
+export const calendarFilters = [...calendarTypes, { title: '游戏发售', value: 'game_release' as const }]
+export const calendarTypeLabel = (type: CalendarFilter) => calendarFilters.find(item => item.value === type)?.title ?? '其他'
 
 export function useCalendarApi() {
   const { $api } = useHttp()
   return {
+    async gameReleases(query: { date_from: string; date_to: string }): Promise<GameReleaseOccurrence[]> {
+      const { items } = unwrap(await $api<Envelope<{ items: GameRelease[] }>>('/personal/calendar/game-releases', { query }))
+      return items.map(game => ({
+        ...game,
+        event_type: 'game_release',
+        occurrence_start_date: game.release_date,
+        occurrence_end_date: game.release_date,
+        all_day: true,
+        status: 'active',
+        recurrence: 'none',
+        start_time: null,
+        end_time: null,
+        timezone: '',
+      }))
+    },
     async occurrences(query: { date_from: string; date_to: string; event_type?: CalendarType; status: CalendarStatus }, admin: boolean) {
       return unwrap(await $api<Envelope<{ items: CalendarOccurrence[] }>>(`${admin ? '/admin' : ''}/calendar/occurrences`, { query }))
     },
@@ -44,7 +79,7 @@ export function useCalendarApi() {
       return unwrap(await $api<Envelope<CalendarEvent>>(`${admin ? '/admin' : ''}/calendar/events/${id}`))
     },
     async sync() {
-      return $api<{ completed: true; birthday_updated: number; concert_updated: number }>('/admin/calendar/sync', { method: 'POST' })
+      return $api<{ completed: true; birthday_updated: number; concert_updated: number; game_release_updated: number }>('/admin/calendar/sync', { method: 'POST' })
     },
     async save(input: CalendarInput, id?: number) {
       return unwrap(await $api<Envelope<CalendarEvent>>(`/admin/calendar/events${id ? `/${id}` : ''}`, { method: id ? 'PATCH' : 'POST', body: input }))

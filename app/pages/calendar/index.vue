@@ -37,8 +37,8 @@
           <v-btn variant="tonal" @click="goToday">今天</v-btn>
         </div>
         <div class="calendar-filters">
-          <v-select v-model="eventType" label="事件类型" :items="calendarTypes" clearable hide-details density="compact" />
-          <v-select v-if="canManage" v-model="status" label="事件状态" :items="statusOptions" hide-details density="compact" />
+          <v-select v-model="eventType" label="事件类型" :items="calendarFilters" clearable hide-details density="compact" />
+          <v-select v-if="canManage && eventType !== 'game_release'" v-model="status" label="事件状态" :items="statusOptions" hide-details density="compact" />
         </div>
       </div>
       <v-alert v-if="loadError" type="error" variant="tonal" class="mb-4" role="alert">{{ loadError }}<v-btn variant="text" @click="loadEvents">重试</v-btn></v-alert>
@@ -50,7 +50,7 @@
             <div v-for="weekday in weekdays" :key="weekday" class="weekday">{{ weekday }}</div>
             <div v-for="day in days" :key="day" class="day-cell" :class="{ outside: !day.startsWith(month), selected: day === selectedDate }" @click="selectedDate = day">
               <v-btn class="day-number" size="small" :variant="day === today ? 'flat' : 'text'" :color="day === today ? 'primary' : undefined" :aria-label="`${day}，${eventsForDay(day).length} 个事件`" :aria-pressed="day === selectedDate" @click="selectedDate = day">{{ Number(day.slice(8)) }}</v-btn>
-              <v-btn v-for="item in eventsForDay(day).slice(0, 2)" :key="`${item.id}:${item.occurrence_start_date}`" class="grid-event" :class="{ cancelled: item.status === 'cancelled' }" size="x-small" variant="tonal" :title="`${calendarTypeLabel(item.event_type)}：${item.title}${item.status === 'cancelled' ? '（已取消）' : ''}`" @click.stop="openEvent(item, day)">{{ item.title }}</v-btn>
+              <v-btn v-for="item in eventsForDay(day).slice(0, 2)" :key="occurrenceKey(item)" class="grid-event" :class="{ cancelled: item.status === 'cancelled' }" size="x-small" variant="tonal" :title="`${calendarTypeLabel(item.event_type)}：${item.title}${item.status === 'cancelled' ? '（已取消）' : ''}`" @click.stop="openEvent(item, day)">{{ item.title }}</v-btn>
               <v-btn v-if="eventsForDay(day).length > 2" class="more-events" size="x-small" variant="text" @click="selectedDate = day">另 {{ eventsForDay(day).length - 2 }} 项</v-btn>
             </div>
           </div>
@@ -59,9 +59,9 @@
           <div class="agenda-heading"><p class="eyebrow">当天日程</p><h2>{{ selectedDate }}</h2></div>
           <p v-if="loading" class="muted" role="status">正在获取事件…</p>
           <p v-else-if="loadError" class="muted">加载失败，请重试。</p>
-          <div v-else-if="!selectedEvents.length" class="agenda-empty"><v-icon icon="mdi-calendar-blank-outline" size="36" /><p>这一天暂时没有事件</p><v-btn v-if="canManage" variant="text" color="secondary" @click="createEvent">添加一个重要日子</v-btn></div>
-          <v-btn v-for="item in selectedEvents" :key="`${item.id}:${item.occurrence_start_date}`" class="agenda-event" variant="text" @click="openEvent(item, selectedDate)">
-            <span class="event-copy"><span class="event-meta">{{ calendarTypeLabel(item.event_type) }} · {{ browserEventTime(item) }}<span v-if="item.status === 'cancelled'"> · 已取消</span></span><strong :class="{ cancelled: item.status === 'cancelled' }">{{ item.title }}</strong><span class="event-zone">{{ item.all_day ? item.timezone : browserTimezone }}<span v-if="item.recurrence === 'yearly'"> · 每年重复</span></span></span><v-icon icon="mdi-arrow-top-right" size="18" />
+          <div v-else-if="!selectedEvents.length" class="agenda-empty"><v-icon icon="mdi-calendar-blank-outline" size="36" /><p>这一天暂时没有事件</p><v-btn v-if="canManage && eventType !== 'game_release'" variant="text" color="secondary" @click="createEvent">添加一个重要日子</v-btn></div>
+          <v-btn v-for="item in selectedEvents" :key="occurrenceKey(item)" class="agenda-event" variant="text" @click="openEvent(item, selectedDate)">
+            <span class="event-copy"><span class="event-meta">{{ calendarTypeLabel(item.event_type) }} · {{ browserEventTime(item) }}<span v-if="item.status === 'cancelled'"> · 已取消</span></span><strong :class="{ cancelled: item.status === 'cancelled' }">{{ item.title }}</strong><span v-if="item.event_type !== 'game_release'" class="event-zone">{{ item.all_day ? item.timezone : browserTimezone }}<span v-if="item.recurrence === 'yearly'"> · 每年重复</span></span></span><v-icon icon="mdi-arrow-top-right" size="18" />
           </v-btn>
         </v-card>
       </div>
@@ -72,7 +72,14 @@
         <v-card-text>
           <v-progress-linear v-if="detailLoading" indeterminate color="primary" />
           <v-alert v-if="detailError" type="error" variant="tonal">{{ detailError }}<v-btn v-if="detailId" variant="text" @click="fetchDetail(detailId)">重试</v-btn></v-alert>
-          <template v-if="detail && !detailLoading">
+          <template v-if="gameDetail">
+            <p class="eyebrow">游戏发售 · 全天</p>
+            <h2 class="detail-title">{{ gameDetail.title }}</h2>
+            <p>发售日期 {{ gameDetail.release_date }}</p>
+            <v-btn :href="gameDetail.source_url" target="_blank" rel="noopener noreferrer" variant="text" color="secondary" append-icon="mdi-open-in-new">查看 Bangumi 条目</v-btn>
+            <v-btn to="/games" variant="text">管理关注</v-btn>
+          </template>
+          <template v-else-if="detail && !detailLoading">
             <p class="eyebrow">{{ calendarTypeLabel(detail.event_type) }} · {{ detail.status === 'cancelled' ? '已取消' : '正常' }}</p>
             <h2 class="detail-title">{{ detail.title }}</h2>
             <v-alert v-if="detail.user_id !== null" type="info" variant="tonal" class="mb-4">由用户资料同步，请通过用户资料修改生日。</v-alert>
@@ -107,7 +114,7 @@
 <script setup lang="ts">
 import { useDisplay } from 'vuetify'
 import { VDatePickerMonths, VDatePickerYears } from 'vuetify/components/VDatePicker'
-import { calendarTypes, calendarTypeLabel, useCalendarApi, type CalendarType, type CalendarStatus, type CalendarEvent, type CalendarOccurrence } from '@/api/calendar'
+import { calendarFilters, calendarTypeLabel, useCalendarApi, type CalendarFilter, type CalendarStatus, type CalendarEvent, type CalendarOccurrence, type DisplayOccurrence, type GameReleaseOccurrence } from '@/api/calendar'
 import { browserEventDate, browserEventTime, calendarDays, localDate } from '@/utils/calendar'
 import { useAppStore } from '@/stores/app'
 import { useAuthSession } from '@/composables/useAuthSession'
@@ -124,7 +131,7 @@ const month = ref(today.value.slice(0, 7))
 const authLoading = computed(() => !mounted.value || !store.authInitialized || store.userInfoLoading)
 const canManage = computed(() => !authLoading.value && !store.userInfoError && store.isLoggedIn && store.userInfo?.role === 'admin')
 const canRead = computed(() => !authLoading.value && store.isLoggedIn && !!store.userInfo && !store.userInfoError)
-const eventType = ref<CalendarType | null>(null)
+const eventType = ref<CalendarFilter | null>(null)
 const status = ref<CalendarStatus>('active')
 const statusOptions = [{ title: '正常事件', value: 'active' }, { title: '已取消事件', value: 'cancelled' }]
 const weekdays = ['一', '二', '三', '四', '五', '六', '日']
@@ -162,15 +169,19 @@ function applyMonthPicker() {
   selectedDate.value = `${next}-01`
   monthPickerOpen.value = false
 }
-const events = ref<CalendarOccurrence[]>([])
+const events = ref<DisplayOccurrence[]>([])
 const loading = ref(false)
 const loadError = ref('')
 const browserTimezone = ref('UTC')
-function occursOnBrowserDate(event: CalendarOccurrence, date: string) {
+function occursOnBrowserDate(event: DisplayOccurrence, date: string) {
   return browserEventDate(event) <= date && browserEventDate(event, true) >= date
 }
 const selectedEvents = computed(() => events.value.filter(event => occursOnBrowserDate(event, selectedDate.value)))
 const eventsForDay = (date: string) => events.value.filter(event => occursOnBrowserDate(event, date))
+function occurrenceKey(item: DisplayOccurrence) {
+  const sourceId = item.event_type === 'game_release' ? `game:${item.catalog_id}` : `calendar:${item.id}`
+  return `${sourceId}:${item.occurrence_start_date}`
+}
 let requestVersion = 0
 async function loadEvents() {
   const version = ++requestVersion
@@ -180,8 +191,16 @@ async function loadEvents() {
   loading.value = true
   try {
     const queryDate = (value: string, offset: number) => { const date = new Date(`${value}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + offset); return date.toISOString().slice(0, 10) }
-    const result = await api.occurrences({ date_from: queryDate(days.value[0]!, -1), date_to: queryDate(days.value[41]!, 1), event_type: eventType.value ?? undefined, status: canManage.value ? status.value : 'active' }, canManage.value)
-    if (version === requestVersion) events.value = result.items
+    const range = { date_from: queryDate(days.value[0]!, -1), date_to: queryDate(days.value[41]!, 1) }
+    const type = eventType.value
+    const currentStatus = canManage.value ? status.value : 'active'
+    const [calendar, games] = await Promise.all([
+      type === 'game_release' ? [] : api.occurrences({
+        ...range, event_type: type ?? undefined, status: currentStatus,
+      }, canManage.value).then(result => result.items),
+      type === 'game_release' || (type === null && currentStatus === 'active') ? api.gameReleases(range) : [],
+    ])
+    if (version === requestVersion) events.value = [...calendar, ...games]
   } catch (error) { if (version === requestVersion) loadError.value = error instanceof Error ? error.message : '日历加载失败。' }
   finally { if (version === requestVersion) loading.value = false }
 }
@@ -206,14 +225,30 @@ const detailLoading = ref(false)
 const detailError = ref('')
 const detailId = ref<number | null>(null)
 const detail = ref<CalendarEvent | null>(null)
+const gameDetail = ref<GameReleaseOccurrence | null>(null)
 const detailOccurrence = ref<CalendarOccurrence | null>(null)
 let detailVersion = 0
-async function openEvent(item: CalendarOccurrence, day: string) {
+async function openEvent(item: DisplayOccurrence, day: string) {
   selectedDate.value = day
+  resetDetail()
+  detailOpen.value = true
+  if (item.event_type === 'game_release') {
+    gameDetail.value = item
+    return
+  }
   detailOccurrence.value = item
   detailId.value = item.id
-  detailOpen.value = true
   await fetchDetail(item.id)
+}
+function resetDetail() {
+  detailVersion++
+  detailOpen.value = false
+  detailLoading.value = false
+  detailError.value = ''
+  detailId.value = null
+  detail.value = null
+  gameDetail.value = null
+  detailOccurrence.value = null
 }
 async function fetchDetail(id: number) {
   const version = ++detailVersion
@@ -239,7 +274,7 @@ async function syncEvents() {
   syncing.value = true
   try {
     const result = await api.sync()
-    announce(`同步完成，生日 ${result.birthday_updated} 条，演出 ${result.concert_updated} 条。`)
+    announce(`同步完成，生日 ${result.birthday_updated} 条，演出 ${result.concert_updated} 条，游戏发售 ${result.game_release_updated} 条。`)
     await loadEvents()
   } catch (error) {
     announce(error instanceof Error ? `同步失败，${error.message}` : '同步失败，请重试。')
@@ -263,7 +298,11 @@ async function removeEvent() {
   finally { mutating.value = false }
 }
 watch([month, eventType, status, canRead, canManage, () => store.userInfo?.user_id, () => store.token], () => { void loadEvents() })
-watch(canRead, value => { if (!value) { detailVersion++; detail.value = null; detailOpen.value = false } })
+watch([canRead, () => store.userInfo?.user_id, () => store.token], () => {
+  requestVersion++
+  events.value = []
+  resetDetail()
+}, { flush: 'sync' })
 watch(canManage, value => { if (!value) { editorOpen.value = false; deleteOpen.value = false; status.value = 'active' } })
 watch(deleteOpen, value => { if (!value) deleteError.value = '' })
 onMounted(async () => { browserTimezone.value = Intl.DateTimeFormat().resolvedOptions().timeZone; goToday(); mounted.value = true; await initializeAuth() })

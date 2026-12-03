@@ -1,4 +1,4 @@
-import type { CalendarInput, CalendarOccurrence } from '@/api/calendar'
+import type { CalendarInput, CalendarOccurrence, DisplayOccurrence } from '@/api/calendar'
 
 export function localDate(date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -36,7 +36,7 @@ export function eventLocalDateTime(date: string, time: string, timezone: string)
   } catch { return null }
 }
 
-export function browserEventDate(event: CalendarOccurrence, end = false): string {
+export function browserEventDate(event: DisplayOccurrence, end = false): string {
   if (event.all_day || !event.start_time) return end ? event.occurrence_end_date : event.occurrence_start_date
   const date = end ? event.occurrence_end_date : event.occurrence_start_date
   const time = end ? event.end_time ?? event.start_time : event.start_time
@@ -44,7 +44,7 @@ export function browserEventDate(event: CalendarOccurrence, end = false): string
   return instant ? localDate(instant) : date
 }
 
-export function browserEventTime(event: CalendarOccurrence, end = false): string {
+export function browserEventTime(event: DisplayOccurrence, end = false): string {
   if (event.all_day || !event.start_time) return '全天'
   const instant = eventLocalDateTime(end ? event.occurrence_end_date : event.occurrence_start_date, end ? event.end_time ?? event.start_time : event.start_time, event.timezone)
   return instant ? new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(instant) : (end ? event.end_time ?? event.start_time : event.start_time)
