@@ -81,6 +81,9 @@ export function useCalendarApi() {
     async sync() {
       return $api<{ completed: true; birthday_updated: number; concert_updated: number; game_release_updated: number }>('/admin/calendar/sync', { method: 'POST' })
     },
+    async update() {
+      return $api<{ completed: true; concert_updated: number; game_release_updated: number }>('/admin/calendar/update', { method: 'POST' })
+    },
     async save(input: CalendarInput, id?: number) {
       return unwrap(await $api<Envelope<CalendarEvent>>(`/admin/calendar/events${id ? `/${id}` : ''}`, { method: id ? 'PATCH' : 'POST', body: input }))
     },

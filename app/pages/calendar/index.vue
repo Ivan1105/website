@@ -3,7 +3,8 @@
     <header class="calendar-heading">
       <div><p class="eyebrow">CALENDAR / 日历</p><h1>把重要的日子记下来<span>.</span></h1><p class="muted">生日、演出，还有每一个值得期待的时刻。</p></div>
       <div v-if="canManage" class="calendar-heading-actions">
-        <v-btn color="primary" variant="tonal" prepend-icon="mdi-sync" :loading="syncing" :disabled="syncing" @click="syncEvents">同步</v-btn>
+        <v-btn color="primary" variant="tonal" prepend-icon="mdi-sync" :loading="calendarOperation === 'sync'" :disabled="calendarOperation !== null" @click="syncEvents('sync')">同步</v-btn>
+        <v-btn color="primary" variant="tonal" prepend-icon="mdi-refresh" :loading="calendarOperation === 'update'" :disabled="calendarOperation !== null" @click="syncEvents('update')">更新</v-btn>
         <v-btn color="primary" prepend-icon="mdi-plus" @click="createEvent">新增事件</v-btn>
       </div>
     </header>
@@ -268,18 +269,20 @@ const deleteError = ref('')
 const notice = ref('')
 const noticeOpen = ref(false)
 function announce(message: string) { notice.value = message; noticeOpen.value = true }
-const syncing = ref(false)
-async function syncEvents() {
-  if (!canManage.value || syncing.value) return
-  syncing.value = true
+const calendarOperation = ref<'sync' | 'update' | null>(null)
+async function syncEvents(operation: 'sync' | 'update') {
+  if (!canManage.value || calendarOperation.value) return
+  calendarOperation.value = operation
+  const label = operation === 'sync' ? '同步' : '更新'
   try {
-    const result = await api.sync()
-    announce(`同步完成，生日 ${result.birthday_updated} 条，演出 ${result.concert_updated} 条，游戏发售 ${result.game_release_updated} 条。`)
+    const result = await api[operation]()
+    const birthdays = 'birthday_updated' in result ? `生日 ${result.birthday_updated} 条，` : ''
+    announce(`${label}完成，${birthdays}演出 ${result.concert_updated} 条，游戏发售 ${result.game_release_updated} 条。`)
     await loadEvents()
   } catch (error) {
-    announce(error instanceof Error ? `同步失败，${error.message}` : '同步失败，请重试。')
+    announce(error instanceof Error ? `${label}失败，${error.message}` : `${label}失败，请重试。`)
   } finally {
-    syncing.value = false
+    calendarOperation.value = null
   }
 }
 async function onSaved() { editorOpen.value = false; detailOpen.value = false; announce('事件已保存'); await loadEvents() }
